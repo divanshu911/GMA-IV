@@ -1,4 +1,4 @@
-console.log("streetbound-main17-canvas-title-card");
+console.log("streetbound-main18-title-screen-loading-flow");
 // --- 1. AUDIO & STATE ---
 let lastMoneyCounterValue = null;
 let moneyCounterFlashColor = "#2ecc71";
@@ -422,9 +422,14 @@ mapImage.addEventListener('load', () => {
     buildMinimapMapCache();
 
     mapAssetLoaded = true;
-    tryEnableStartButton();
 
     if (window.ShadowLighting) ShadowLighting.start();
+
+    // Startup flow (important.js): the map and its minimap cache are ready.
+    if (typeof startupMarkReady === 'function') startupMarkReady('map');
+});
+mapImage.addEventListener('error', () => {
+    if (typeof startupMarkFailed === 'function') startupMarkFailed('map');
 });
 mapImage.src = "https://raw.githubusercontent.com/divanshu911/My-game-assets/refs/heads/main/Map2.png";
 
@@ -1562,10 +1567,16 @@ repairCollisionSpecks(collisionData, mapWidth, mapHeight);
     generateBuildingLightShapes();
 generateLocationBoards();
     collisionMapAssetLoaded = true;
-    tryEnableStartButton();
     if (typeof initSpawns === "function") {
     initSpawns();
     }
+
+    // Startup flow (important.js): collision data, navigation grid, building
+    // lights and initial spawns are all in place.
+    if (typeof startupMarkReady === 'function') startupMarkReady('collision');
+});
+collisionMapImage.addEventListener('error', () => {
+    if (typeof startupMarkFailed === 'function') startupMarkFailed('collision');
 });
 
 collisionMapImage.src = "https://raw.githubusercontent.com/divanshu911/My-game-assets/refs/heads/main/CollisionMap2.png";
@@ -2341,13 +2352,16 @@ function updateGame(dt) {
         return;
     }
 
-    // Post-montage canvas title card (runs while gameActive is still false).
+    // Canvas title card (runs once, at launch, while gameActive is still false).
     if (typeof updatePostMontageTitleCard === 'function' &&
         typeof postMontageTitleCard !== 'undefined' &&
         postMontageTitleCard.active) {
         updatePostMontageTitleCard(dt);
         return;
     }
+
+    // Title screen / loading screen (important.js): owns the frame until the montage starts.
+    if (typeof updateStartupFlow === 'function' && updateStartupFlow(dt)) return;
 
     if (typeof gameActive !== 'undefined' && !gameActive) return;
 
@@ -3315,6 +3329,9 @@ function drawGame() {
   applyViewportTransform();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingEnabled = true;
+
+  // Title card / title screen / loading screen: only these are drawn (no world, no HUD).
+  if (typeof drawStartupFlow === "function" && drawStartupFlow(ctx)) return;
 
   syncGameplayButtonsWithFullMap();
 
@@ -4344,9 +4361,9 @@ ctx.restore();
         drawCityMontageOverlay(ctx);
     }
 
-    // Post-montage title card (logical screen space — same size on all displays).
-    if (typeof drawPostMontageTitleCard === "function") {
-        drawPostMontageTitleCard(ctx);
+    // Black -> world fade when gameplay begins after the montage (logical screen space).
+    if (typeof drawStartupFadeIn === "function") {
+        drawStartupFadeIn(ctx);
     }
 
 }

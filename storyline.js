@@ -1,4 +1,4 @@
-console.log("streetbound-storyline23-canvas-title-card");
+console.log("streetbound-storyline24-title-card-at-launch");
 // ===== REUSABLE CINEMATIC HELPERS =====
 //
 // The mandatory storyline (police briefing, SUV ambush, Victor's home meeting,
@@ -6,8 +6,8 @@ console.log("streetbound-storyline23-canvas-title-card");
 // reusable cinematic toolbox: overlay text helpers, the phone message layer,
 // scripted NPC / bullet / explosion helpers, a clock setter and the character
 // introduction-card engine. Nothing in this file starts automatically; the
-// startup sequence (city montage -> title card -> sandbox) lives in
-// citymontage.js and important.js.
+// startup sequence (title card -> title screen -> loading screen -> city
+// montage -> sandbox) lives in important.js and citymontage.js.
 
 const openingCutscene = document.getElementById("openingCutscene");
 const openingText = document.getElementById("openingText");
@@ -44,11 +44,14 @@ function openingClearText(callback) {
 }
 
 // ------------------------------------------------------------
-// Post-montage title card (canvas, once per session)
+// Title card (canvas, once per launch)
 // Drawn in logical game space (GAME_WIDTH x GAME_HEIGHT) so it stays the same
 // size relative to the viewport on desktop and mobile. No HTML overlay.
-// Called from beginSandboxGameplay after the city montage ends or is skipped.
-// updatePostMontageTitleCard / drawPostMontageTitleCard are hooked from main.js.
+// Started by the startup flow in important.js when the page has loaded; it
+// fades out into the title screen. It is no longer shown after the montage.
+// updatePostMontageTitleCard is hooked from main.js (updateGame) and
+// drawPostMontageTitleCard from drawStartupFlow (important.js). The function
+// names keep their original "PostMontage" prefix so no other file changes.
 // ------------------------------------------------------------
 let postMontageTitleCardShown = false;
 
@@ -69,11 +72,8 @@ function showPostMontageTitleCard(done) {
     }
     postMontageTitleCardShown = true;
 
-    // The montage leaves daytime lighting (ambientBrightness/skyColor) behind, and
-    // updateDayNight() normally only runs once gameplay is active. Refresh it now
-    // (dt = 0, clock untouched) so the world under the fading card matches the saved time.
-    if (typeof updateDayNight === "function") updateDayNight(0);
-
+    // (The daytime-lighting refresh that used to live here now runs in
+    // beginSandboxGameplay, important.js, right before gameplay begins.)
     postMontageTitleCard.active = true;
     postMontageTitleCard.phase = "fadeIn";
     postMontageTitleCard.t = 0;
@@ -110,8 +110,8 @@ function drawPostMontageTitleCard(ctx) {
     const tc = postMontageTitleCard;
     if (!tc.active) return;
 
-    // Black stays fully opaque from the moment the card starts (montage already
-    // ended on black) until fadeOut, so the world never flashes through.
+    // Black stays fully opaque from the moment the card starts until fadeOut,
+    // so the title screen drawn underneath never shows through early.
     let blackAlpha = 1;
     let textAlpha = 1;
     if (tc.phase === "fadeIn") {

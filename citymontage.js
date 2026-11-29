@@ -1,4 +1,4 @@
-console.log("StreetBound city montage loaded (sandbox start, skip-delay-3s)");
+console.log("StreetBound city montage loaded (sandbox start, skip-delay-3s, preloaded music)");
 
 // ============================================================
 // DAYTIME CITY MONTAGE (about 110 s)
@@ -423,21 +423,28 @@ function cmAudioStart(m) {
     cmAudioStop();
     const au = m.audio = { el: null, failed: false, synced: false, retry: null };
     try {
-        const el = new Audio();
+        // The startup flow (important.js) prefetches the track while the title
+        // screen is showing and unlocks this element on the PLAY GAME tap, so
+        // it can start seconds later. Without one, create it as before.
+        const pre = window.__sbMontageMusic || null;
+        window.__sbMontageMusic = null;
+        const el = pre || new Audio();
         el.preload = "auto";
         el.loop = false;
         el.volume = 0;
-        el.src = CM_MUSIC_URL;        // raw.githubusercontent.com, not the github.com/blob page
+        if (!el.src) el.src = CM_MUSIC_URL;   // raw.githubusercontent.com, not the github.com/blob page
         au.el = el;
         window.__cityMontageAudio = el;
 
         el.addEventListener("error", () => { au.failed = true; });
-        el.addEventListener("loadedmetadata", () => {
+        const applyDuration = () => {
             // Adjust only the last shot to the real length of the track.
             if (isFinite(el.duration) && el.duration > 60 && m && !m.done) {
                 m.endT = Math.max(106, Math.min(118, el.duration));
             }
-        });
+        };
+        el.addEventListener("loadedmetadata", applyDuration);
+        if (el.readyState >= 1) applyDuration();      // preloaded: metadata is already there
 
         const attempt = () => {
             if (!au.el || m.done) return;

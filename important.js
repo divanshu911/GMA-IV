@@ -1,4 +1,4 @@
-//63525256-sandbox-montage-start
+//63525257-title-screen-loading-flow
 // ===== GLOBAL CANVAS & STATE (Declared first so both files can use them!) =====
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -1498,90 +1498,296 @@ function drawClock() {
 
     ctx.restore();
 }
-// --- 2. START BUTTON LOGIC ---
+// --- 2. STARTUP FLOW: title card -> title screen -> loading screen -> city montage ---
+//
+// Everything here is drawn on the game canvas in logical game space
+// (GAME_WIDTH x GAME_HEIGHT) - there are no HTML buttons or overlays.
+//
+//   page opens
+//     -> stage "card"    existing canvas title card (storyline.js), plays once
+//     -> stage "title"   Title_screen.jpg + PLAY GAME / SETTINGS / CREDITS
+//     -> stage "loading" animated loading screen (min 6 s first launch, 3 s returning)
+//     -> city montage (citymontage.js), only when the minimum time has elapsed
+//        AND startupIsReady() is true
+//     -> sandbox gameplay (beginSandboxGameplay)
+//
+// Background preloading starts as soon as the page opens: Map2.png and
+// CollisionMap2.png (+ navigation grid, building lights, spawns) are loaded by
+// main.js exactly as before and report in through startupMarkReady(); the
+// montage music is fetched here; the shadow detector reports through
+// ShadowLighting.status. Nothing is initialised a second time.
 
-const startBtn = document.getElementById('startButton');
-const startScreen = document.getElementById('startScreen');
+const TITLE_SCREEN_IMAGE_URL =
+    "https://raw.githubusercontent.com/divanshu911/My-game-assets/refs/heads/main/Title_screen.jpg";
 
-// Loading requirements
+const STARTUP_MIN_LOAD_FIRST_MS = 6000;     // gma_has_played !== "true"
+const STARTUP_MIN_LOAD_RETURN_MS = 3000;    // gma_has_played === "true"
+const STARTUP_LOAD_FADE_MS = 450;           // title screen -> loading screen cross-fade
+const STARTUP_WORLD_FADE_MS = 900;          // black -> world when gameplay begins
+const STARTUP_MUSIC_TIMEOUT_MS = 30000;     // failure guard for the (optional) music prefetch only
+const TITLE_MAX_COVER_CROP = 0.12;          // above this the artwork is fitted instead of cropped
+
+// Menu block, in logical game units. centerY is the vertical centre of the
+// three-button stack as a fraction of the screen height.
+const TITLE_MENU = { w: 210, h: 36, gap: 12, centerY: 0.5 };
+const TITLE_MENU_LABELS = ["PLAY GAME", "SETTINGS", "CREDITS"];
+const TITLE_FONT = "'Segoe UI','Helvetica Neue',Arial,sans-serif";
+
+// Old flags, still assigned by main.js's load handlers. Kept so nothing else breaks.
 let mapAssetLoaded = false;
 let collisionMapAssetLoaded = false;
-let loadingDelayFinished = false;
 
-const hasPlayedBefore =
-    localStorage.getItem("gma_has_played") === "true";
+const startup = {
+    stage: "card",                      // card | title | loading | montage | done
+    assets: { map: false, collision: false, music: false },
+    failed: null,                       // name of a required asset that failed to load
+    loadingShownAt: null,               // performance.now() of the first drawn loading frame
+    minLoadMs: 0,
+    montageRequested: false,
+    hover: [0, 0, 0],                   // eased highlight amount per menu item (0..1)
+    hoverIdx: -1,
+    pressIdx: -1,
+    pressInside: false,
+    musicEl: null,
+    musicBlobUrl: null,
+    backdrop: null,
+    worldFadeStart: null
+};
 
-const loadingDelay = hasPlayedBefore ? 4000 : 8690;
+// Hide the gameplay controls while the startup screens run (existing CSS class).
+(function () {
+    const gc = document.getElementById("gameContainer");
+    if (gc) gc.classList.add("opening-cutscene");
+})();
 
-startBtn.disabled = true;
-startBtn.textContent = "Loading...";
+// ---------------------------------------------------------------- readiness
 
-// ----------------------------------------------------
-// Enable START only when EVERYTHING is ready
-// ----------------------------------------------------
-function tryEnableStartButton() {
-
-    if (
-        mapAssetLoaded &&
-        collisionMapAssetLoaded &&
-        loadingDelayFinished
-    ) {
-        startBtn.disabled = false;
-        startBtn.textContent = "START GAME";
-
-        
-    }
+function startupMarkReady(name) {
+    if (name in startup.assets) startup.assets[name] = true;
 }
 
-// Minimum loading time
-setTimeout(() => {
+function startupMarkFailed(name) {
+    startup.failed = name;
+    console.warn("[Startup] required asset failed to load:", name);
+}
 
-    loadingDelayFinished = true;
+function startupShadowsSettled() {
+    // ShadowLighting.status: idle | loading | analysing | ready | error
+    if (!window.ShadowLighting) return true;
+    const st = window.ShadowLighting.status;
+    return st === "ready" || st === "error";
+}
 
-    tryEnableStartButton();
+// True only when everything the montage needs is actually in place.
+function startupIsReady() {
+    const a = startup.assets;
+    if (!(a.map && a.collision && a.music)) return false;
+    if (!startupShadowsSettled()) return false;
+    if (typeof startCityMontage !== "function") return false;
+    if (typeof Car !== "function" || typeof NPC !== "function") return false;
+    return true;
+}
 
-}, loadingDelay);
+// ---------------------------------------------------------------- preloading
 
+const startupTitleImage = new Image();
+startupTitleImage.crossOrigin = "Anonymous";
+startupTitleImage.src = TITLE_SCREEN_IMAGE_URL;
 
-// ----------------------------------------------------
-// START GAME
-// ----------------------------------------------------
-startBtn.addEventListener('click', () => {
+// Fetch the montage track into memory now so the montage never waits on the
+// network. A failure only means the montage falls back to streaming the URL.
+function startupPreloadMusic() {
+    const s = startup;
+    const url = (typeof CM_MUSIC_URL === "string") ? CM_MUSIC_URL : null;
+    if (!url || typeof fetch !== "function") { s.assets.music = true; return; }
 
-    if (startBtn.disabled) return;
+    let el = null;
+    try { el = new Audio(); el.preload = "auto"; } catch (e) { el = null; }
+    s.musicEl = el;
 
-    startScreen.style.display = 'none';
+    let ctl = null;
+    try { ctl = new AbortController(); } catch (e) { ctl = null; }
+    const timer = setTimeout(() => { if (ctl) ctl.abort(); }, STARTUP_MUSIC_TIMEOUT_MS);
 
+    fetch(url, ctl ? { signal: ctl.signal } : undefined)
+        .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.blob(); })
+        .then(blob => {
+            if (!el) return;
+            s.musicBlobUrl = URL.createObjectURL(new Blob([blob], { type: "audio/mpeg" }));
+            el.src = s.musicBlobUrl;
+            window.__sbMontageMusic = el;          // picked up by cmAudioStart()
+        })
+        .catch(err => { console.warn("[Startup] montage music prefetch failed, will stream:", err); })
+        .then(() => { clearTimeout(timer); s.assets.music = true; });
+}
+
+// Runs as soon as the HTML has been parsed and every script has executed.
+document.addEventListener("DOMContentLoaded", startupPreloadMusic);
+
+// Existing title card, started once when the page has loaded (the game loop
+// that advances it starts on the same event).
+window.addEventListener("load", () => {
+    if (startup.stage !== "card") return;
+    if (typeof showPostMontageTitleCard === "function") {
+        showPostMontageTitleCard(() => { startup.stage = "title"; });
+    } else {
+        startup.stage = "title";
+    }
+});
+
+// ---------------------------------------------------------------- menu layout / input
+
+function startupMenuRects() {
+    const w = GAME_WIDTH, h = GAME_HEIGHT, M = TITLE_MENU;
+    const total = M.h * 3 + M.gap * 2;
+    const x = (w - M.w) / 2;
+    const y0 = h * M.centerY - total / 2;
+    const out = [];
+    for (let i = 0; i < 3; i++) out.push({ x: x, y: y0 + i * (M.h + M.gap), w: M.w, h: M.h });
+    return out;
+}
+
+function startupHitIndex(e) {
+    const p = clientToLogical(e.clientX, e.clientY);
+    const rects = startupMenuRects();
+    const pad = 3;
+    for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        if (p.x >= r.x - pad && p.x <= r.x + r.w + pad &&
+            p.y >= r.y - pad && p.y <= r.y + r.h + pad) return i;
+    }
+    return -1;
+}
+
+canvas.addEventListener("pointermove", (e) => {
+    const s = startup;
+    if (s.stage !== "title") return;
+    const idx = startupHitIndex(e);
+    if (e.pointerType === "mouse" || e.pointerType === "pen") {
+        s.hoverIdx = idx;
+        canvas.style.cursor = (idx === 0) ? "pointer" : "";
+    }
+    if (s.pressIdx === 0) s.pressInside = (idx === 0);
+});
+
+canvas.addEventListener("pointerleave", (e) => {
+    if (startup.stage !== "title") return;
+    if (e.pointerType === "mouse" || e.pointerType === "pen") startup.hoverIdx = -1;
+    canvas.style.cursor = "";
+});
+
+canvas.addEventListener("pointerdown", (e) => {
+    const s = startup;
+    if (s.stage !== "title") return;
+    const idx = startupHitIndex(e);
+    if (idx === 0) {                       // PLAY GAME is the only functional item
+        s.pressIdx = 0;
+        s.pressInside = true;
+        if (e.pointerType === "mouse" || e.pointerType === "pen") s.hoverIdx = 0;
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) { }
+    }
+});
+
+canvas.addEventListener("pointerup", (e) => {
+    const s = startup;
+    if (s.stage !== "title" || s.pressIdx !== 0) return;
+    const hit = startupHitIndex(e) === 0;
+    s.pressIdx = -1;
+    s.pressInside = false;
+    if (hit) startupPlayPressed();
+});
+
+canvas.addEventListener("pointercancel", () => {
+    startup.pressIdx = -1;
+    startup.pressInside = false;
+});
+
+// Called first from the existing keydown listener: no key reaches the game
+// (Space / H / movement keys) until the startup screens are finished.
+function startupFlowKey(e) {
+    const st = startup.stage;
+    if (st === "montage" || st === "done") return false;
+    if (e.ctrlKey || e.metaKey || e.altKey) return true;          // browser shortcuts still work
+    if (e.code === "Space" || (e.key && e.key.indexOf("Arrow") === 0)) e.preventDefault();
+    return true;
+}
+
+// Called from the existing canvas pointerdown listener.
+function startupFlowPointer() {
+    const st = startup.stage;
+    return !(st === "montage" || st === "done");
+}
+
+// ---------------------------------------------------------------- PLAY GAME
+
+function startupReadHasPlayed() {
+    try { return localStorage.getItem("gma_has_played") === "true"; }
+    catch (e) { return false; }
+}
+
+function startupPlayPressed() {
+    const s = startup;
+    if (s.stage !== "title") return;             // double taps / late events are ignored
+
+    s.stage = "loading";
+    s.loadingShownAt = null;                     // set by the first frame that really draws it
+    s.minLoadMs = startupReadHasPlayed() ? STARTUP_MIN_LOAD_RETURN_MS : STARTUP_MIN_LOAD_FIRST_MS;
+    s.pressIdx = -1;
+    s.hoverIdx = -1;
+    canvas.style.cursor = "";
+
+    // Fullscreen / orientation lock need this user gesture (unchanged behaviour).
     const docEl = document.documentElement;
-
     if (docEl.requestFullscreen) {
         docEl.requestFullscreen().catch(err => {});
     } else if (docEl.webkitRequestFullscreen) {
         docEl.webkitRequestFullscreen();
     }
-
     if (screen.orientation && screen.orientation.lock) {
-        screen.orientation.lock('landscape').catch(err => {
-            console.warn(
-                "Landscape lock request denied or not supported on this device."
-            );
+        screen.orientation.lock("landscape").catch(err => {
+            console.warn("Landscape lock request denied or not supported on this device.");
         });
     }
 
-    resizeCanvas();
+    // Browsers only let audio start from a gesture. The montage music element is
+    // "unlocked" here, silently, so it can start a few seconds later when the
+    // loading screen ends.
+    startupUnlockMusic();
 
+    resizeCanvas();
     showFullMap = false;
+    gameActive = false;
 
     // Old story-mode storage keys are never read any more; remove them.
     if (typeof purgeObsoleteStoryStorage === "function") purgeObsoleteStoryStorage();
+}
 
-    // ========================================================
-    // STARTUP SEQUENCE (every new session, no saved flags involved):
-    //   START GAME -> city montage (citymontage.js) -> sandbox gameplay
-    // The montage hands over to beginSandboxGameplay() itself when it ends
-    // or is skipped. If it cannot start, gameplay begins immediately.
-    // ========================================================
-    gameActive = false;
+function startupUnlockMusic() {
+    const el = startup.musicEl;
+    if (!el || !el.src) return;
+    try {
+        el.muted = true;
+        const p = el.play();
+        if (p && typeof p.then === "function") {
+            p.then(() => {
+                el.pause();
+                try { el.currentTime = 0; } catch (e) { }
+                el.muted = false;
+            }).catch(() => { el.muted = false; });
+        } else {
+            el.muted = false;
+        }
+    } catch (e) {
+        try { el.muted = false; } catch (e2) { }
+    }
+}
+
+// Montage starts here, exactly once. If it cannot start, gameplay begins directly.
+function startupBeginMontage() {
+    const s = startup;
+    if (s.stage !== "loading" || s.montageRequested) return;
+    s.montageRequested = true;
+    s.stage = "done";                  // drawGame / updateGame now run normally for the montage
 
     let montageHandlesStart = false;
     if (typeof startCityMontage === "function") {
@@ -1590,7 +1796,242 @@ startBtn.addEventListener('click', () => {
     if (!montageHandlesStart) {
         beginSandboxGameplay();
     }
-});
+}
+
+// ---------------------------------------------------------------- per frame
+
+// Called from updateGame (main.js). Returns true while it owns the frame.
+// dt is the same frame-scaled value used by updateGame (about 1 per 16.67 ms).
+function updateStartupFlow(dt) {
+    const s = startup;
+
+    if (s.stage === "title") {
+        const sec = Math.min(dt, 4) / 60;
+        const k = 1 - Math.exp(-sec * 14);
+        for (let i = 0; i < 3; i++) {
+            const on = (i === 0) && (s.hoverIdx === 0 || (s.pressIdx === 0 && s.pressInside));
+            s.hover[i] += ((on ? 1 : 0) - s.hover[i]) * k;
+        }
+        return true;
+    }
+
+    if (s.stage === "loading") {
+        if (s.loadingShownAt === null) return true;           // not on screen yet
+        const elapsed = performance.now() - s.loadingShownAt;
+        if (elapsed >= s.minLoadMs && startupIsReady()) startupBeginMontage();
+        return true;
+    }
+
+    return false;
+}
+
+// Called at the top of drawGame (main.js). Returns true when it drew the frame.
+function drawStartupFlow(c) {
+    const s = startup;
+    if (s.stage === "montage" || s.stage === "done") return false;
+
+    const w = GAME_WIDTH, h = GAME_HEIGHT;
+    c.save();
+    c.fillStyle = "#000000";
+    c.fillRect(0, 0, w, h);
+
+    if (s.stage === "loading") {
+        if (s.loadingShownAt === null) s.loadingShownAt = performance.now();
+        const el = performance.now() - s.loadingShownAt;
+        const a = Math.min(1, el / STARTUP_LOAD_FADE_MS);
+        if (a < 1) startupDrawTitleArt(c, w, h);
+        c.globalAlpha = a;
+        startupDrawLoading(c, w, h, el);
+        c.globalAlpha = 1;
+    } else {
+        startupDrawTitleArt(c, w, h);
+        startupDrawMenu(c, w, h);
+        // The existing title card sits on top of the title screen and fades out into it.
+        if (s.stage === "card" && typeof drawPostMontageTitleCard === "function") {
+            drawPostMontageTitleCard(c);
+        }
+    }
+    c.restore();
+    return true;
+}
+
+// Black -> world fade when gameplay begins (the montage ends on black).
+function startupStartFadeIn() {
+    startup.worldFadeStart = performance.now();
+}
+
+function drawStartupFadeIn(c) {
+    const s = startup;
+    if (s.worldFadeStart === null) return;
+    const t = (performance.now() - s.worldFadeStart) / STARTUP_WORLD_FADE_MS;
+    if (t >= 1) { s.worldFadeStart = null; return; }
+    const k = 1 - t;
+    c.save();
+    c.globalAlpha = k * k * (3 - 2 * k);
+    c.fillStyle = "#000000";
+    c.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    c.restore();
+}
+
+// ---------------------------------------------------------------- drawing
+
+function startupDrawSpaced(c, text, cx, cy, spacing) {
+    const widths = [];
+    let total = 0;
+    for (let i = 0; i < text.length; i++) {
+        widths[i] = c.measureText(text[i]).width;
+        total += widths[i];
+    }
+    total += spacing * (text.length - 1);
+    let x = cx - total / 2;
+    for (let i = 0; i < text.length; i++) {
+        c.fillText(text[i], x, cy);
+        x += widths[i] + spacing;
+    }
+}
+
+function startupDrawTitleArt(c, w, h) {
+    const img = startupTitleImage;
+    const ready = img.complete && img.naturalWidth > 0;
+
+    if (!ready) {                                   // still downloading (or failed): plain dark backdrop
+        const g = c.createLinearGradient(0, 0, 0, h);
+        g.addColorStop(0, "#0b0c10");
+        g.addColorStop(1, "#171a21");
+        c.fillStyle = g;
+        c.fillRect(0, 0, w, h);
+        return;
+    }
+
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    const cover = Math.max(w / iw, h / ih);
+    const contain = Math.min(w / iw, h / ih);
+    const crop = 1 - contain / cover;               // 0 = same aspect ratio as the screen
+
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = "high";
+
+    if (crop <= TITLE_MAX_COVER_CROP) {
+        // Cover: fills the screen, only a thin strip is trimmed, centred.
+        const dw = iw * cover, dh = ih * cover;
+        c.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        return;
+    }
+
+    // Very different aspect ratio: cropping would cut the logo, so the whole
+    // picture is fitted and the gaps are filled with a soft, darkened copy of it.
+    if (!startup.backdrop) {
+        const b = document.createElement("canvas");
+        b.width = 32; b.height = 18;
+        const bc = b.getContext("2d");
+        const bs = Math.max(b.width / iw, b.height / ih);
+        bc.drawImage(img, (b.width - iw * bs) / 2, (b.height - ih * bs) / 2, iw * bs, ih * bs);
+        startup.backdrop = b;
+    }
+    c.drawImage(startup.backdrop, 0, 0, w, h);
+    c.fillStyle = "rgba(0, 0, 0, 0.45)";
+    c.fillRect(0, 0, w, h);
+    const dw = iw * contain, dh = ih * contain;
+    c.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+}
+
+function startupDrawMenu(c, w, h) {
+    const s = startup;
+    const rects = startupMenuRects();
+
+    for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        const e = s.hover[i];
+        const enabled = (i === 0);
+        const pressed = enabled && s.pressIdx === 0 && s.pressInside;
+
+        c.save();
+        if (pressed) c.translate(0, 1);
+
+        // body
+        c.fillStyle = "rgba(10, 11, 16, 0.62)";
+        c.fillRect(r.x, r.y, r.w, r.h);
+
+        // hover / touch highlight: brightest in the middle, fading to nothing at both
+        // edges; it widens out from the centre as it eases in and narrows as it leaves.
+        if (e > 0.003) {
+            const hw = r.w * (0.35 + 0.65 * e);
+            const hx = r.x + (r.w - hw) / 2;
+            const g = c.createLinearGradient(hx, 0, hx + hw, 0);
+            g.addColorStop(0, "rgba(255, 236, 214, 0)");
+            g.addColorStop(0.5, "rgba(255, 236, 214, " + (0.30 * e).toFixed(3) + ")");
+            g.addColorStop(1, "rgba(255, 236, 214, 0)");
+            c.fillStyle = g;
+            c.fillRect(hx, r.y, hw, r.h);
+        }
+
+        // border
+        c.lineWidth = 1;
+        c.strokeStyle = "rgba(246, 242, 232, " + (0.28 + 0.30 * e).toFixed(3) + ")";
+        c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+
+        // label
+        c.font = "800 14px " + TITLE_FONT;
+        c.textAlign = "left";
+        c.textBaseline = "middle";
+        c.shadowColor = "rgba(0, 0, 0, 0.85)";
+        c.shadowBlur = 4;
+        c.fillStyle = enabled ? "#f6f2e8" : "rgba(246, 242, 232, 0.62)";
+        startupDrawSpaced(c, TITLE_MENU_LABELS[i], r.x + r.w / 2, r.y + r.h / 2 + 1, 2.4);
+        c.restore();
+    }
+}
+
+function startupDrawLoading(c, w, h, elMs) {
+    const t = elMs / 1000;
+
+    const bg = c.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, "#0b0c10");
+    bg.addColorStop(1, "#15171d");
+    c.fillStyle = bg;
+    c.fillRect(0, 0, w, h);
+
+    const glow = c.createRadialGradient(w * 0.5, h * 0.46, 0, w * 0.5, h * 0.46, w * 0.45);
+    glow.addColorStop(0, "rgba(120, 28, 18, 0.28)");
+    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    c.fillStyle = glow;
+    c.fillRect(0, 0, w, h);
+
+    // Spinner: 12 ticks with a bright head and a fading tail.
+    const cx = w / 2, cy = h * 0.46;
+    const rIn = 14, rOut = 26;
+    c.lineWidth = 3;
+    c.lineCap = "round";
+    for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2 - Math.PI / 2;
+        const phase = (((t * 1.2 - i / 12) % 1) + 1) % 1;
+        const a = 0.14 + 0.86 * Math.pow(1 - phase, 2);
+        c.strokeStyle = "rgba(232, 69, 44, " + a.toFixed(3) + ")";
+        c.beginPath();
+        c.moveTo(cx + Math.cos(ang) * rIn, cy + Math.sin(ang) * rIn);
+        c.lineTo(cx + Math.cos(ang) * rOut, cy + Math.sin(ang) * rOut);
+        c.stroke();
+    }
+
+    c.textAlign = "left";
+    c.textBaseline = "middle";
+    c.shadowColor = "rgba(0, 0, 0, 0.85)";
+    c.shadowBlur = 4;
+
+    if (startup.failed) {
+        c.font = "800 13px " + TITLE_FONT;
+        c.fillStyle = "#e8452c";
+        startupDrawSpaced(c, "COULD NOT LOAD GAME DATA", cx, cy + 56, 2);
+        c.font = "700 10px " + TITLE_FONT;
+        c.fillStyle = "rgba(246, 242, 232, 0.75)";
+        startupDrawSpaced(c, "CHECK YOUR CONNECTION AND RELOAD", cx, cy + 74, 1.6);
+    } else {
+        const dots = ".".repeat(1 + (Math.floor(t * 2.5) % 3));
+        c.font = "800 13px " + TITLE_FONT;
+        c.fillStyle = "#f6f2e8";
+        startupDrawSpaced(c, "LOADING" + dots, cx + 6, cy + 56, 3);
+    }
+}
 
 // ----------------------------------------------------
 // SANDBOX GAMEPLAY START (runs exactly once per page load)
@@ -1606,8 +2047,8 @@ function beginSandboxGameplay() {
     const gameContainerEl = document.getElementById("gameContainer");
     if (gameContainerEl) gameContainerEl.classList.remove("opening-cutscene");
 
-    // Capture first-play state BEFORE writing the flag. Montage + title card
-    // still run every session; only the control chooser is gated by this.
+    // Capture first-play state BEFORE writing the flag. The montage runs every
+    // session; only the control chooser is gated by this flag.
     let isFirstPlay = true;
     try {
         isFirstPlay = localStorage.getItem("gma_has_played") !== "true";
@@ -1615,34 +2056,32 @@ function beginSandboxGameplay() {
         isFirstPlay = true;
     }
 
-    const finishStartup = () => {
-        try { localStorage.setItem("gma_has_played", "true"); } catch (e) {}
+    // The montage leaves daytime lighting (ambientBrightness/skyColor) behind, and
+    // updateDayNight() normally only runs once gameplay is active. Refresh it now
+    // (dt = 0, clock untouched) so the world matches the saved time.
+    if (typeof updateDayNight === "function") updateDayNight(0);
 
-        // Gameplay tips (phone / minimap) are scheduled phone messages.
-        // The desktop-controls tip below intentionally stays a direct HUD message.
-        scheduleGameplayTips();
+    // The montage ends on black: fade the world in instead of cutting to it.
+    startupStartFadeIn();
 
-        // Control selection only on the true first launch (gma_has_played).
-        // Returning players keep their saved control mode via loadControlMode().
-        if (isFirstPlay && typeof openFirstTimeControlsPanel === "function") {
-            openFirstTimeControlsPanel();      // keeps gameActive false until it closes
-        } else {
-            gameActive = true;
-            if (typeof taxiManager !== 'undefined') {
-                taxiManager.setMessage("Tap SPACE for desktop controls", 300);
-            }
-        }
+    try { localStorage.setItem("gma_has_played", "true"); } catch (e) {}
 
-        if (typeof drawGame === "function") drawGame();
-    };
+    // Gameplay tips (phone / minimap) are scheduled phone messages.
+    // The desktop-controls tip below intentionally stays a direct HUD message.
+    scheduleGameplayTips();
 
-    // Canvas title card once after montage (natural end or skip).
-    // Guarded inside showPostMontageTitleCard so it cannot re-show.
-    if (typeof showPostMontageTitleCard === "function") {
-        showPostMontageTitleCard(finishStartup);
+    // Control selection only on the true first launch (gma_has_played).
+    // Returning players keep their saved control mode via loadControlMode().
+    if (isFirstPlay && typeof openFirstTimeControlsPanel === "function") {
+        openFirstTimeControlsPanel();      // keeps gameActive false until it closes
     } else {
-        finishStartup();
+        gameActive = true;
+        if (typeof taxiManager !== 'undefined') {
+            taxiManager.setMessage("Tap SPACE for desktop controls", 300);
+        }
     }
+
+    if (typeof drawGame === "function") drawGame();
 }
 // --- 3. DYNAMIC RESIZE FUNCTION ---
 
@@ -2422,6 +2861,8 @@ function sbHit(r, x, y) {
 // <<< SB CONTROL MODE END
 
 window.addEventListener('keydown', e => {
+// Title card / title screen / loading screen: no key reaches the game.
+    if (typeof startupFlowKey === 'function' && startupFlowKey(e)) return;
 // City montage: no key reaches the game.
     if (typeof cityMontageKey === 'function' && cityMontageKey(e)) return;
 // ESC = Close first-time control settings panel
@@ -2627,6 +3068,9 @@ window.addEventListener('blur', () => {
 
 canvas.addEventListener('pointerdown', (e) => {
   const { x: mouseX, y: mouseY } = clientToLogical(e.clientX, e.clientY);
+
+// Title card / title screen / loading screen: handled by the startup flow listeners.
+if (typeof startupFlowPointer === 'function' && startupFlowPointer()) return;
 
 // City montage: taps never reach the game underneath (the SKIP button is a DOM button).
 if (typeof cityMontagePointer === 'function' && cityMontagePointer(mouseX, mouseY)) return;
