@@ -56,9 +56,9 @@ const postMontageTitleCard = {
     active: false,
     phase: "idle",   // fadeIn | hold | fadeOut | done
     t: 0,            // seconds in current phase
-    fadeIn: 0.55,
-    hold: 2.1,
-    fadeOut: 0.7,
+    fadeIn: 1.2,
+    hold: 2.2,
+    fadeOut: 0.9,
     doneCb: null
 };
 
@@ -68,6 +68,11 @@ function showPostMontageTitleCard(done) {
         return;
     }
     postMontageTitleCardShown = true;
+
+    // The montage leaves daytime lighting (ambientBrightness/skyColor) behind, and
+    // updateDayNight() normally only runs once gameplay is active. Refresh it now
+    // (dt = 0, clock untouched) so the world under the fading card matches the saved time.
+    if (typeof updateDayNight === "function") updateDayNight(0);
 
     postMontageTitleCard.active = true;
     postMontageTitleCard.phase = "fadeIn";
@@ -126,15 +131,59 @@ function drawPostMontageTitleCard(ctx) {
     ctx.fillStyle = "#000000";
     ctx.fillRect(0, 0, w, h);
 
-    // Title — fixed logical font size so desktop/mobile match the stage scale.
-    ctx.globalAlpha = textAlpha;
-    ctx.fillStyle = "#f6f2e8";
-    ctx.textAlign = "center";
+    // Overall elapsed time drives the intro animation (phase timers restart each phase).
+    const elapsed = tc.phase === "fadeIn" ? tc.t
+                  : tc.phase === "hold" ? tc.fadeIn + tc.t
+                  : tc.fadeIn + tc.hold + tc.t;
+    const clamp01 = v => Math.max(0, Math.min(1, v));
+    const easeOut = v => 1 - Math.pow(1 - clamp01(v), 3);
+    const p = easeOut(elapsed / 1.6);
+
+    // Soft warm glow behind the title (fades with the card).
+    const glow = ctx.createRadialGradient(w * 0.5, h * 0.48, 0, w * 0.5, h * 0.48, w * 0.45);
+    glow.addColorStop(0, "rgba(120, 28, 18, 0.35)");
+    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.globalAlpha = blackAlpha * clamp01(elapsed / 1.0);
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+
+    // Title: letters fade in one by one while the tracking tightens; slow zoom-out settle.
+    const fontPx = 64;
+    const word = "STREETBOUND";
+    ctx.font = "900 " + fontPx + "px 'Segoe UI','Helvetica Neue',Arial,sans-serif";
+    ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.font = "bold 42px 'Segoe UI','Helvetica Neue',Arial,sans-serif";
+    const spacing = 34 - 24 * p;                          // 34px -> 10px
+    const widths = [];
+    let total = 0;
+    for (let i = 0; i < word.length; i++) {
+        widths[i] = ctx.measureText(word[i]).width;
+        total += widths[i];
+    }
+    total += spacing * (word.length - 1);
+
+    const cx = w * 0.5, cy = h * 0.48;
+    const scale = 1.08 - 0.08 * p + (tc.phase === "fadeOut" ? 0.05 * (1 - blackAlpha) : 0);
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+
+    // Accent rules expanding from the centre above and below the title.
+    const ruleHalf = (total * 0.5 + 18) * easeOut((elapsed - 0.3) / 1.0);
+    ctx.globalAlpha = textAlpha * 0.9;
+    ctx.fillStyle = "#e8452c";
+    ctx.fillRect(-ruleHalf, -fontPx * 0.78, ruleHalf * 2, 2);
+    ctx.fillRect(-ruleHalf,  fontPx * 0.78 - 2, ruleHalf * 2, 2);
+
     ctx.shadowColor = "rgba(0,0,0,0.85)";
-    ctx.shadowBlur = 12;
-    ctx.fillText("STREETBOUND", w * 0.5, h * 0.48);
+    ctx.shadowBlur = 14;
+    let x = -total * 0.5;
+    for (let i = 0; i < word.length; i++) {
+        const la = clamp01((elapsed - 0.15 - i * 0.07) / 0.45);
+        ctx.globalAlpha = textAlpha * la;
+        ctx.fillStyle = i < 6 ? "#f6f2e8" : "#e8452c";    // STREET | BOUND
+        ctx.fillText(word[i], x, (1 - la) * 10);
+        x += widths[i] + spacing;
+    }
     ctx.restore();
 }
 
