@@ -2,7 +2,7 @@
 // ===== GLOBAL CANVAS & STATE (Declared first so both files can use them!) =====
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
-console.log("streetbound-core13-x-dismiss-invite");
+console.log("streetbound-core15-canvas-title-card-first-play");
 // ============================================================
 // VIEWPORT SYSTEM  (the single authority for game size/scale)
 //
@@ -1606,25 +1606,43 @@ function beginSandboxGameplay() {
     const gameContainerEl = document.getElementById("gameContainer");
     if (gameContainerEl) gameContainerEl.classList.remove("opening-cutscene");
 
-    try { localStorage.setItem("gma_has_played", "true"); } catch (e) {}
-
-    // Gameplay tips (phone / minimap) are scheduled phone messages.
-    // The desktop-controls tip below intentionally stays a direct HUD message.
-    scheduleGameplayTips();
-
-    // Only players who never picked a control mode see the chooser.
-    if (typeof hasConfiguredControls === "function" &&
-        !hasConfiguredControls() &&
-        typeof openFirstTimeControlsPanel === "function") {
-        openFirstTimeControlsPanel();      // keeps gameActive false until it closes
-    } else {
-        gameActive = true;
-        if (typeof taxiManager !== 'undefined') {
-            taxiManager.setMessage("Tap SPACE for desktop controls", 300);
-        }
+    // Capture first-play state BEFORE writing the flag. Montage + title card
+    // still run every session; only the control chooser is gated by this.
+    let isFirstPlay = true;
+    try {
+        isFirstPlay = localStorage.getItem("gma_has_played") !== "true";
+    } catch (e) {
+        isFirstPlay = true;
     }
 
-    if (typeof drawGame === "function") drawGame();
+    const finishStartup = () => {
+        try { localStorage.setItem("gma_has_played", "true"); } catch (e) {}
+
+        // Gameplay tips (phone / minimap) are scheduled phone messages.
+        // The desktop-controls tip below intentionally stays a direct HUD message.
+        scheduleGameplayTips();
+
+        // Control selection only on the true first launch (gma_has_played).
+        // Returning players keep their saved control mode via loadControlMode().
+        if (isFirstPlay && typeof openFirstTimeControlsPanel === "function") {
+            openFirstTimeControlsPanel();      // keeps gameActive false until it closes
+        } else {
+            gameActive = true;
+            if (typeof taxiManager !== 'undefined') {
+                taxiManager.setMessage("Tap SPACE for desktop controls", 300);
+            }
+        }
+
+        if (typeof drawGame === "function") drawGame();
+    };
+
+    // Canvas title card once after montage (natural end or skip).
+    // Guarded inside showPostMontageTitleCard so it cannot re-show.
+    if (typeof showPostMontageTitleCard === "function") {
+        showPostMontageTitleCard(finishStartup);
+    } else {
+        finishStartup();
+    }
 }
 // --- 3. DYNAMIC RESIZE FUNCTION ---
 
@@ -2117,8 +2135,8 @@ function sbSetJoystickZoneInteractive(enabled) {
 
 // ============================================================
 // FIRST-PLAY CONTROL MODE PANEL
-// Shown after the city montage finishes or is skipped, only for players who
-// never picked a control mode (beginSandboxGameplay). Does NOT
+// Shown after the city montage + canvas title card, only on the first launch
+// (gma_has_played was not "true" when beginSandboxGameplay ran). Does NOT
 // open the minimap. Canvas is CSS-blurred; the panel + X stay sharp.
 // ============================================================
 

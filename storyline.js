@@ -1,4 +1,4 @@
-console.log("streetbound-storyline21-behaviour-analyzer-v2");
+console.log("streetbound-storyline23-canvas-title-card");
 // ===== REUSABLE CINEMATIC HELPERS =====
 //
 // The mandatory storyline (police briefing, SUV ambush, Victor's home meeting,
@@ -6,7 +6,8 @@ console.log("streetbound-storyline21-behaviour-analyzer-v2");
 // reusable cinematic toolbox: overlay text helpers, the phone message layer,
 // scripted NPC / bullet / explosion helpers, a clock setter and the character
 // introduction-card engine. Nothing in this file starts automatically; the
-// startup sequence (city montage -> sandbox) lives in citymontage.js and important.js.
+// startup sequence (city montage -> title card -> sandbox) lives in
+// citymontage.js and important.js.
 
 const openingCutscene = document.getElementById("openingCutscene");
 const openingText = document.getElementById("openingText");
@@ -40,6 +41,101 @@ function openingClearText(callback) {
 
         if (callback) callback();
     }, 450);
+}
+
+// ------------------------------------------------------------
+// Post-montage title card (canvas, once per session)
+// Drawn in logical game space (GAME_WIDTH x GAME_HEIGHT) so it stays the same
+// size relative to the viewport on desktop and mobile. No HTML overlay.
+// Called from beginSandboxGameplay after the city montage ends or is skipped.
+// updatePostMontageTitleCard / drawPostMontageTitleCard are hooked from main.js.
+// ------------------------------------------------------------
+let postMontageTitleCardShown = false;
+
+const postMontageTitleCard = {
+    active: false,
+    phase: "idle",   // fadeIn | hold | fadeOut | done
+    t: 0,            // seconds in current phase
+    fadeIn: 0.55,
+    hold: 2.1,
+    fadeOut: 0.7,
+    doneCb: null
+};
+
+function showPostMontageTitleCard(done) {
+    if (postMontageTitleCardShown) {
+        if (done) done();
+        return;
+    }
+    postMontageTitleCardShown = true;
+
+    postMontageTitleCard.active = true;
+    postMontageTitleCard.phase = "fadeIn";
+    postMontageTitleCard.t = 0;
+    postMontageTitleCard.doneCb = typeof done === "function" ? done : null;
+}
+
+// dt is the same frame-scaled value used by updateGame (≈1 per 16.67 ms).
+function updatePostMontageTitleCard(dt) {
+    const tc = postMontageTitleCard;
+    if (!tc.active) return false;
+
+    const sec = Math.min(dt, 4) / 60;
+    tc.t += sec;
+
+    if (tc.phase === "fadeIn" && tc.t >= tc.fadeIn) {
+        tc.phase = "hold";
+        tc.t = 0;
+    } else if (tc.phase === "hold" && tc.t >= tc.hold) {
+        tc.phase = "fadeOut";
+        tc.t = 0;
+    } else if (tc.phase === "fadeOut" && tc.t >= tc.fadeOut) {
+        tc.phase = "done";
+        tc.active = false;
+        const cb = tc.doneCb;
+        tc.doneCb = null;
+        if (cb) cb();
+        return false;
+    }
+    return true;
+}
+
+// Screen-space overlay at the end of drawGame. Uses logical canvas size.
+function drawPostMontageTitleCard(ctx) {
+    const tc = postMontageTitleCard;
+    if (!tc.active) return;
+
+    // Black stays fully opaque from the moment the card starts (montage already
+    // ended on black) until fadeOut, so the world never flashes through.
+    let blackAlpha = 1;
+    let textAlpha = 1;
+    if (tc.phase === "fadeIn") {
+        textAlpha = Math.min(1, tc.t / tc.fadeIn);
+    } else if (tc.phase === "hold") {
+        textAlpha = 1;
+    } else if (tc.phase === "fadeOut") {
+        blackAlpha = Math.max(0, 1 - tc.t / tc.fadeOut);
+        textAlpha = blackAlpha;
+    }
+
+    const w = (typeof GAME_WIDTH === "number") ? GAME_WIDTH : ctx.canvas.width;
+    const h = (typeof GAME_HEIGHT === "number") ? GAME_HEIGHT : ctx.canvas.height;
+
+    ctx.save();
+    ctx.globalAlpha = blackAlpha;
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, w, h);
+
+    // Title — fixed logical font size so desktop/mobile match the stage scale.
+    ctx.globalAlpha = textAlpha;
+    ctx.fillStyle = "#f6f2e8";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "bold 42px 'Segoe UI','Helvetica Neue',Arial,sans-serif";
+    ctx.shadowColor = "rgba(0,0,0,0.85)";
+    ctx.shadowBlur = 12;
+    ctx.fillText("STREETBOUND", w * 0.5, h * 0.48);
+    ctx.restore();
 }
 
 // Function helpers to control the on-phone message overlay

@@ -1,4 +1,4 @@
-console.log("streetbound-main16-sandbox-montage-start");
+console.log("streetbound-main17-canvas-title-card");
 // --- 1. AUDIO & STATE ---
 let lastMoneyCounterValue = null;
 let moneyCounterFlashColor = "#2ecc71";
@@ -2341,6 +2341,14 @@ function updateGame(dt) {
         return;
     }
 
+    // Post-montage canvas title card (runs while gameActive is still false).
+    if (typeof updatePostMontageTitleCard === 'function' &&
+        typeof postMontageTitleCard !== 'undefined' &&
+        postMontageTitleCard.active) {
+        updatePostMontageTitleCard(dt);
+        return;
+    }
+
     if (typeof gameActive !== 'undefined' && !gameActive) return;
 
     if (typeof updateDayNight === 'function') {
@@ -4334,6 +4342,11 @@ ctx.restore();
     // City montage: fade to / from black (screen space).
     if (typeof cityMontageActive !== "undefined" && cityMontageActive) {
         drawCityMontageOverlay(ctx);
+    }
+
+    // Post-montage title card (logical screen space — same size on all displays).
+    if (typeof drawPostMontageTitleCard === "function") {
+        drawPostMontageTitleCard(ctx);
     }
 
 }

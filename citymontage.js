@@ -1,4 +1,4 @@
-console.log("StreetBound city montage loaded (sandbox start)");
+console.log("StreetBound city montage loaded (sandbox start, skip-delay-3s)");
 
 // ============================================================
 // DAYTIME CITY MONTAGE (about 110 s)
@@ -494,6 +494,8 @@ function cmAudioStep(m, sec) {
 // ============================================================
 // SKIP BUTTON (DOM, touch + mouse, removed on cleanup)
 // ============================================================
+const CM_SKIP_REVEAL_SEC = 3;   // skip button stays hidden until this many seconds after start
+
 function cmCreateSkip(m) {
     const host = document.getElementById("gameContainer") || document.body;
     const b = document.createElement("button");
@@ -501,6 +503,7 @@ function cmCreateSkip(m) {
     b.id = "cityMontageSkip";
     b.textContent = "SKIP \u25B8\u25B8";
     b.setAttribute("aria-label", "Skip the city montage");
+    // Hidden until CM_SKIP_REVEAL_SEC; reveal is driven by montage time in updateCityMontage.
     b.style.cssText = [
         "position:fixed",
         "top:calc(10px + env(safe-area-inset-top, 0px))",
@@ -511,7 +514,8 @@ function cmCreateSkip(m) {
         "color:#fff", "background:rgba(0,0,0,0.45)",
         "border:1px solid rgba(255,255,255,0.55)", "border-radius:22px",
         "opacity:0.75", "cursor:pointer", "touch-action:manipulation",
-        "-webkit-tap-highlight-color:transparent", "user-select:none"
+        "-webkit-tap-highlight-color:transparent", "user-select:none",
+        "display:none"
     ].join(";");
     const fire = (e) => {
         e.preventDefault();
@@ -522,6 +526,7 @@ function cmCreateSkip(m) {
     b.addEventListener("click", fire);          // keyboard activation; a second call is a no-op
     host.appendChild(b);
     m.ui.skip = b;
+    m.ui.skipRevealed = false;
 }
 
 function cmSkip(m) {
@@ -683,6 +688,12 @@ function updateCityMontage(dt) {
         }
 
         m.t += sec;
+
+        // Reveal skip button only after CM_SKIP_REVEAL_SEC of real montage time.
+        if (!m.ui.skipRevealed && m.ui.skip && m.t >= CM_SKIP_REVEAL_SEC) {
+            m.ui.skipRevealed = true;
+            m.ui.skip.style.display = "";
+        }
 
         // timeline events
         while (m.evNext < m.events.length && m.events[m.evNext].t <= m.t) {
