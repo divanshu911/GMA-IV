@@ -294,12 +294,11 @@ const npcHitUrl = "https://raw.githubusercontent.com/divanshu911/My-game-assets/
 const carCrashUrls = [
     "https://raw.githubusercontent.com/divanshu911/My-game-assets/54c156cbfdbb75449f031cf44e5b16fbe0c3c475/CarCrash.wav",
     "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/Carcrash2.mp3",
-    "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/Carcrash3.mp3",
     "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/Carcrash4.mp3"
 ];
 const engineDeadUrl = "https://raw.githubusercontent.com/divanshu911/My-game-assets/54c156cbfdbb75449f031cf44e5b16fbe0c3c475/enginedying.wav";
 const explosionUrl = "https://raw.githubusercontent.com/divanshu911/My-game-assets/54c156cbfdbb75449f031cf44e5b16fbe0c3c475/CarExplosion.mp3";
-const fireUrl = "https://raw.githubusercontent.com/divanshu911/My-game-assets/defd10de381fc232acf76a7faed6a5bd5ae7b5d4/Fire3.mp3";
+const fireUrl = "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/Fire.wav";
 const engineHumUrl = "https://raw.githubusercontent.com/divanshu911/My-game-assets/defd10de381fc232acf76a7faed6a5bd5ae7b5d4/engine3-loop.mp3";
 
 const npcHitPool = createAudioPool(npcHitUrl, 0.8);
@@ -307,7 +306,7 @@ const carCrashPools = carCrashUrls.map(url =>
     createAudioPool(url, 0.4)
 );
 
-// Randomly select one of the four crash sounds.
+// Randomly select one of the three crash sounds.
 const carCrashPool = {
     play(volume) {
         const randomIndex = Math.floor(

@@ -466,7 +466,7 @@ surrenderBtn.style.display = 'none';
 (document.getElementById('gameContainer') || document.body).appendChild(surrenderBtn);
 
 /* Arrest cinematic effect — separate from the station black fade. */
-const ARREST_SOUND_URL = "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/arrest.mp3";
+const ARREST_SOUND_URL = "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/Arrest80.mp3";
 
 let arrestCinematicOverlay = null;
 let arrestCinematicSound = null;
