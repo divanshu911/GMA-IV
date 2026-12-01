@@ -1530,7 +1530,7 @@ const TITLE_MAX_COVER_CROP = 0.12;          // above this the artwork is fitted 
 // Menu block, in logical game units. centerY is the vertical centre of the
 // three-button stack as a fraction of the screen height.
 const TITLE_MENU = { w: 210, h: 36, gap: 12, centerY: 0.5 };
-const TITLE_MENU_LABELS = ["PLAY GAME", "SETTINGS", "CREDITS"];
+const TITLE_MENU_LABELS = ["PLAY GAME", "COMING SOON :)", "CREDITS"];
 const TITLE_FONT = "'Segoe UI','Helvetica Neue',Arial,sans-serif";
 
 // Old flags, still assigned by main.js's load handlers. Kept so nothing else breaks.
@@ -1942,8 +1942,9 @@ function startupDrawMenu(c, w, h) {
     for (let i = 0; i < rects.length; i++) {
         const r = rects[i];
         const e = s.hover[i];
-        const enabled = (i === 0);
-        const pressed = enabled && s.pressIdx === 0 && s.pressInside;
+        // PLAY GAME (0) and CREDITS (2) are fully bright; SETTINGS stays muted.
+        const enabled = (i === 0 || i === 2);
+        const pressed = (i === 0) && s.pressIdx === 0 && s.pressInside;
 
         c.save();
         if (pressed) c.translate(0, 1);
