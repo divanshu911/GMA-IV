@@ -2347,6 +2347,12 @@ function updateGame(dt) {
 
     // Daytime city montage (citymontage.js): fully scripted, the world stays frozen.
     if (typeof cityMontageActive !== 'undefined' && cityMontageActive) {
+        // Safety net: the phone can never be shown while the montage runs.
+        if (typeof playerPhone !== 'undefined' && playerPhone &&
+            (playerPhoneOpen || playerPhone.style.display === 'block') &&
+            typeof hidePlayerPhoneInstantly === 'function') {
+            hidePlayerPhoneInstantly();
+        }
         if (typeof updateCityMontage === 'function') updateCityMontage(dt);
         return;
     }

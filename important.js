@@ -147,6 +147,11 @@ function canOpenPlayerPhone() {
     // after arrest.
     if (player && player.isArrestPassenger) return false;
 
+    // Phone must never open during the scripted city montage or the
+    // title / loading screens (a swipe-down from the top used to open it).
+    if (typeof cityMontageActive !== "undefined" && cityMontageActive) return false;
+    if (typeof startup !== "undefined" && startup && startup.stage !== "done") return false;
+
     return true;
 }
 
@@ -207,6 +212,20 @@ function closePlayerPhone() {
 }
 
 
+
+// Hides the phone immediately (no animation, no timers left behind).
+function hidePlayerPhoneInstantly() {
+    if (!playerPhone) return;
+    if (window.playerPhoneCloseTimer) {
+        clearTimeout(window.playerPhoneCloseTimer);
+        window.playerPhoneCloseTimer = null;
+    }
+    playerPhoneOpen = false;
+    playerPhone.classList.remove("phone-opening");
+    playerPhone.classList.remove("phone-closing");
+    playerPhone.style.display = "none";
+    playerPhone.setAttribute("aria-hidden", "true");
+}
 
 function togglePlayerPhone() {
     if (playerPhoneOpen) {
@@ -1736,12 +1755,25 @@ function startupPlayPressed() {
     s.hoverIdx = -1;
     canvas.style.cursor = "";
 
-    // Fullscreen / orientation lock need this user gesture (unchanged behaviour).
+    // Fullscreen / orientation lock need this user gesture.
+    // If the page is already fullscreen (API, F11 or installed app), it is not
+    // requested again: the redundant request re-lays out the page and flashed the
+    // "rotate device" warning. Any remaining transition is also covered by a
+    // short grace period in the portrait-warning logic.
+    if (typeof sbSuppressRotateWarning === "function") sbSuppressRotateWarning(1500);
     const docEl = document.documentElement;
-    if (docEl.requestFullscreen) {
-        docEl.requestFullscreen().catch(err => {});
-    } else if (docEl.webkitRequestFullscreen) {
-        docEl.webkitRequestFullscreen();
+    const alreadyFullscreen =
+        !!(document.fullscreenElement || document.webkitFullscreenElement) ||
+        (window.matchMedia && window.matchMedia("(display-mode: fullscreen)").matches) ||
+        (screen.width && screen.height &&
+            Math.abs(window.innerWidth - screen.width) <= 2 &&
+            Math.abs(window.innerHeight - screen.height) <= 2);
+    if (!alreadyFullscreen) {
+        if (docEl.requestFullscreen) {
+            docEl.requestFullscreen().catch(err => {});
+        } else if (docEl.webkitRequestFullscreen) {
+            docEl.webkitRequestFullscreen();
+        }
     }
     if (screen.orientation && screen.orientation.lock) {
         screen.orientation.lock("landscape").catch(err => {
@@ -1788,6 +1820,7 @@ function startupBeginMontage() {
     if (s.stage !== "loading" || s.montageRequested) return;
     s.montageRequested = true;
     s.stage = "done";                  // drawGame / updateGame now run normally for the montage
+    hidePlayerPhoneInstantly();        // the phone must never be visible during the montage
 
     let montageHandlesStart = false;
     if (typeof startCityMontage === "function") {
@@ -2095,6 +2128,39 @@ function resizeCanvas() {
     drawGame();
 }
 }
+// ---- Portrait ("rotate device") warning -------------------------------------
+// Toggles html.sb-portrait (style.css). Showing is debounced and can be suppressed
+// briefly (sbSuppressRotateWarning), so the transient portrait-shaped viewport that
+// browsers report while entering fullscreen / locking orientation never flashes it.
+(function () {
+    const root = document.documentElement;
+    const SHOW_DELAY_MS = 350;
+    let timer = null;
+    let suppressUntil = 0;
+
+    function isPortraitNow() { return window.innerHeight > window.innerWidth; }
+    function apply() { timer = null; root.classList.toggle('sb-portrait', isPortraitNow()); }
+
+    function schedule() {
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (!isPortraitNow()) { apply(); return; }           // landscape: hide at once
+        if (root.classList.contains('sb-portrait')) return;  // already showing
+        const wait = Math.max(SHOW_DELAY_MS, suppressUntil - performance.now());
+        timer = setTimeout(apply, wait);
+    }
+
+    window.sbSuppressRotateWarning = function (ms) {
+        suppressUntil = performance.now() + ms;
+        if (!root.classList.contains('sb-portrait')) schedule();
+    };
+
+    window.addEventListener('resize', schedule);
+    window.addEventListener('orientationchange', schedule);
+    document.addEventListener('fullscreenchange', schedule);
+    document.addEventListener('webkitfullscreenchange', schedule);
+    apply();   // correct state at load (a player really holding the phone upright sees it)
+})();
+
 window.addEventListener('resize', resizeCanvas);
 window.addEventListener('orientationchange', resizeCanvas);
 resizeCanvas(); 

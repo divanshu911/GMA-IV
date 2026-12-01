@@ -139,22 +139,22 @@ canvas {
   padding: 20px;
    display: none;
 }
-@media screen and (orientation: portrait) {
+/* Portrait warning is driven by JS (html.sb-portrait, see important.js) instead of a
+   raw (orientation: portrait) media query, so the brief portrait-shaped frames that
+   happen while entering fullscreen / locking orientation never flash the warning. */
+html.sb-portrait #gameContainer {
   /* Prevent any interaction with the game while in portrait */
-  #gameContainer {
-    pointer-events: none;
-  }
+  pointer-events: none;
+}
 
-  
-  #rotateMessageOverlay {
-    pointer-events: all;
-    display: flex; 
-  }
-  
-  /* Blur the canvas only when in portrait mode */
-  #gameCanvas {
-    filter: blur(5px);
-  }
+html.sb-portrait #rotateMessageOverlay {
+  pointer-events: all;
+  display: flex;
+}
+
+/* Blur the canvas only when in portrait mode */
+html.sb-portrait #gameCanvas {
+  filter: blur(5px);
 }
 
 .interact-btn {
