@@ -144,7 +144,7 @@ const hasAssaultCase =
     // Foundation only: no NPC reactions or crime logic yet.
     // ============================================================
 
-    const punchBtn = document.getElementById("punchBtn");
+    const punchBtn = CanvasUI.get("punchBtn");
 
     const PUNCH_RANGE = 48;
     const PUNCH_COOLDOWN = 14;

@@ -62,66 +62,6 @@ canvas {
   box-shadow: 0 3px 8px rgba(0,0,0,0.5);
 }
 
-#jackBtn {
-  position: absolute;
-  bottom: 25%;
-  right: 10%;
-  width: 70px;
-  height: 70px;
-  background: rgba(231, 76, 60, 0.6); /* Red background with 60% opacity */
-  border: 4px solid rgba(255, 255, 255, 0.7); /* Semi-transparent border */
-  border-radius: 50%;
-  font-size: 2rem;
-  display: none;
-  z-index: 15;
-  box-shadow: 0 4px 10px rgba(0,0,0,0.3);
-  cursor: pointer;
-  outline: none;
-  
-  
-  transition: background-color 0.1s ease, transform 0.1s ease;
-  
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  
-  padding: 0; 
-}
-
-#exitBtn {
-  position: absolute;
-  bottom: 25%;
-  right: 10%;
-  width: 70px;
-  height: 70px;
-  background: rgba(52, 152, 219, 0.6); /* Blue background with 60% opacity */
-  border: 4px solid rgba(255, 255, 255, 0.7); /* Semi-transparent border */
-  border-radius: 50%;
-  font-size: 2rem;
-  display: none;
-  z-index: 15;
-  box-shadow: 0 4px 10px rgba(0,0,0,0.3);
-  cursor: pointer;
-  outline: none;
-  
-  /* Smooth transition effect when tapped */
-  transition: background-color 0.1s ease, transform 0.1s ease;
-  /
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  
-  padding: 0; 
-}
-#jackBtn:active {
-  background: rgba(231, 76, 60, 0.9);
-  transform: scale(0.95);
-}
-
-#exitBtn:active {
-  background: rgba(52, 152, 219, 0.9);
-  transform: scale(0.95);
-}
  #rotateMessageOverlay {
   display: none;
   position: absolute;
@@ -157,80 +97,6 @@ html.sb-portrait #gameCanvas {
   filter: blur(5px);
 }
 
-.interact-btn {
-  position: absolute;
-  bottom: 25%;
-  width: 70px;
-  height: 70px;
-  border: 4px solid rgba(255, 255, 255, 0.7);
-  border-radius: 50%;
-  font-size: 2rem;
-  display: none; /* Hidden by default, controlled via JS */
-  z-index: 15;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
-  cursor: pointer;
-  outline: none;
-  align-items: center;
-  justify-content: center;
-  transition: background-color 0.1s ease, transform 0.1s ease;
-}
-
-
-#taxiBtn {
-  right: 25%; 
-  background: rgba(241, 196, 15, 0.7); /* Semi-transparent Yellow */
-}
-
-#restaurantBtn {
-  right: 40%; /* Shifted further left */
-  background: rgba(211, 84, 0, 0.7); 
-}
-
-.interact-btn:active {
-  transform: scale(0.95);
-}
-/* ===== PUNCH / COMBAT BUTTON ===== */
-#punchBtn {
-  position: absolute;
-  top: 265px;
-  right: 10%;
-  width: 70px;
-  height: 70px;
-  background: rgba(192, 57, 43, 0.75);
-  border: 4px solid rgba(255, 255, 255, 0.75);
-  border-radius: 50%;
-  font-size: 2rem;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  z-index: 15;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
-  cursor: pointer;
-  outline: none;
-  padding: 0;
-  touch-action: manipulation;
-  transition: background-color 0.1s ease, transform 0.1s ease;
-}
-
-#punchBtn:active {
-  background: rgba(192, 57, 43, 0.95);
-  transform: scale(0.95);
-}
-
-#enterHomeBtn { 
-  right: 55%; /* Next to the burger button */
-  background: rgba(52, 152, 219, 0.7); /* Blue */
-}
-
-#sleepBtn { 
-  right: 40%; 
-  background: rgba(155, 89, 182, 0.7); /* Purple */
-}
-
-#exitHomeBtn { 
-  right: 25%; 
-  background: rgba(149, 165, 166, 0.7); /* Grey */
-}
 /* ===== DESKTOP CONTROLS MODAL ===== */
 
 #desktopControlsModal {
@@ -774,25 +640,12 @@ html.sb-portrait #gameCanvas {
   }
 }
 
-/* Hide every normal gameplay control during the opening. */
+/* Hide every normal gameplay control during the opening.
+   (Gameplay buttons are canvas-drawn now; canvasButtons.js hides them
+   itself while #gameContainer has .opening-cutscene.) */
 
 #gameContainer.opening-cutscene #joystickZone,
-#gameContainer.opening-cutscene #jackBtn,
-#gameContainer.opening-cutscene #taxiBtn,
-#gameContainer.opening-cutscene #restaurantBtn,
-#gameContainer.opening-cutscene #enterHomeBtn,
-#gameContainer.opening-cutscene #sleepBtn,
-#gameContainer.opening-cutscene #exitHomeBtn,
-#gameContainer.opening-cutscene #leaveHomeBtn,
-#gameContainer.opening-cutscene #blackMarketBtn,
-#gameContainer.opening-cutscene #truckBtn,
-#gameContainer.opening-cutscene #punchBtn,
-#gameContainer.opening-cutscene #exitBtn,
-#gameContainer.opening-cutscene #enterDealerBtn,
-#gameContainer.opening-cutscene #exitDealerBtn,
-#gameContainer.opening-cutscene #dealershipPanel,
-#gameContainer.opening-cutscene #desktopControlsModal,
-#gameContainer.opening-cutscene #respawnBtn {
+#gameContainer.opening-cutscene #desktopControlsModal {
   display: none !important;
 }
 /* Story intro: show the live scene instead of dimming it. */

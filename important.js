@@ -3064,7 +3064,7 @@ if (e.key === 'p' || e.key === 'P') {
         ];
 
         for (const id of interactButtonIds) {
-            const button = document.getElementById(id);
+            const button = CanvasUI.get(id);
 
             if (
                 button &&

@@ -2434,55 +2434,9 @@ class RaceEventsManager {
     // --------------------------------------------------------
 
     createJoinButton() {
-        const button =
-            document.createElement("button");
-
-        button.id =
-            "raceJoinButton";
-
-        button.textContent =
-            "JOIN RACE";
-
-        button.style.display =
-            "none";
-
-        button.style.position =
-            "absolute";
-
-        button.style.left =
-            "50%";
-
-        button.style.bottom =
-            "18%";
-
-        button.style.transform =
-            "translateX(-50%)";
-
-        button.style.zIndex =
-            "300";
-
-        button.style.padding =
-            "12px 24px";
-
-        button.style.fontWeight =
-            "bold";
-
-        button.style.fontSize =
-            "16px";
-
-        button.style.borderRadius =
-            "8px";
-
-        button.style.border =
-            "2px solid white";
-
-        button.style.background =
-            "#e74c3c";
-
-        button.style.color =
-            "white";
-
-        document.body.appendChild(button);
+        // Canvas-rendered (registered in canvasButtons.js). Same
+        // pointerdown action as the old HTML button.
+        const button = CanvasUI.get("raceJoinButton");
 
         this.joinButton = button;
 
@@ -2707,11 +2661,9 @@ class RaceEventsManager {
             !this.playerLeftRace
         ) {
             towTruckBtn.innerText = "LEAVE RACE";
-            towTruckBtn.style.background = "#e74c3c";
             towTruckBtn.style.display = "flex";
         } else {
             towTruckBtn.innerText = "TOW ($250)";
-            towTruckBtn.style.background = "#e67e22";
 
             if (
                 typeof playerCar !== "undefined" &&

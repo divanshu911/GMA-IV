@@ -368,45 +368,12 @@ try {
     );
 }
 
-// Dynamic positioning helper
-function repositionSirenButton() {
-    const exitBtn = document.getElementById('exitBtn');
-    if (exitBtn) {
-        const exitRect = exitBtn.getBoundingClientRect();
-        sirenBtn.style.right = (window.innerWidth - exitRect.right) + 'px';
-        sirenBtn.style.bottom = (window.innerHeight - exitRect.top + 10) + 'px'; // 10px spacing above exitBtn
-    }
-}
+// The siren button is canvas-drawn (canvasButtons.js) and is laid out directly
+// above the exit-vehicle button there, so no manual positioning is needed.
+function repositionSirenButton() { }
 
-// --- DYNAMIC SIREN BUTTON CREATION & EVENT LISTENERS ---
-let sirenBtn = document.getElementById('sirenBtn');
-
-if (!sirenBtn) {
-    sirenBtn = document.createElement('button');
-    sirenBtn.id = 'sirenBtn';
-    sirenBtn.innerText = '🚨 SIREN: OFF';
-    sirenBtn.style.position = 'fixed';
-
-    // Position directly on the right side of the screen
-    sirenBtn.style.right = '30px';
-    sirenBtn.style.bottom = '120px'; // Adjust bottom distance as needed to sit neatly near your controls
-
-    sirenBtn.style.padding = '10px 16px';
-    sirenBtn.style.fontSize = '12px';
-    sirenBtn.style.fontWeight = 'bold';
-    sirenBtn.style.backgroundColor = '#111';
-    sirenBtn.style.color = '#fff';
-    sirenBtn.style.border = '2px solid #e74c3c';
-    sirenBtn.style.borderRadius = '6px';
-    sirenBtn.style.zIndex = '1000';
-    sirenBtn.style.display = 'none';
-
-    // UI alignment setup
-    sirenBtn.style.alignItems = 'center';
-    sirenBtn.style.justifyContent = 'center';
-
-    document.body.appendChild(sirenBtn);
-}
+// --- SIREN BUTTON (canvas-rendered, registered in canvasButtons.js) ---
+let sirenBtn = CanvasUI.get('sirenBtn');
 
 // Siren Button Tap Handler: OFF -> WAIL -> YELP -> OFF
 sirenBtn.addEventListener('pointerdown', (e) => {
@@ -431,39 +398,20 @@ function updateSirenButtonLabel() {
 
     if (playerCar.sirenState === 1) {
         sirenBtn.innerText = '🚨 SIREN: WAIL';
-        sirenBtn.style.borderColor = '#e74c3c';
+        sirenBtn.accent = '#e74c3c';
     } else if (playerCar.sirenState === 2) {
         sirenBtn.innerText = '🚨 SIREN: YELP';
-        sirenBtn.style.borderColor = '#3498db';
+        sirenBtn.accent = '#3498db';
     } else {
         sirenBtn.innerText = '🚨 SIREN: OFF';
-        sirenBtn.style.borderColor = '#ffffff';
+        sirenBtn.accent = null;
     }
 }
 let beingchased = false;
 let isPlayerSurrendered = false;
 
-// Create Surrender Button UI
-const surrenderBtn = document.createElement('button');
-surrenderBtn.id = 'surrenderBtn';
-surrenderBtn.innerText = 'SURRENDER';
-surrenderBtn.style.position = 'fixed';
-surrenderBtn.style.bottom = '20px';
-surrenderBtn.style.left = '50%';
-surrenderBtn.style.transform = 'translateX(-50%)';
-surrenderBtn.style.padding = '12px 24px';
-surrenderBtn.style.backgroundColor = '#e74c3c';
-surrenderBtn.style.color = '#ffffff';
-surrenderBtn.style.fontFamily = 'Arial';
-surrenderBtn.style.fontSize = '16px';
-surrenderBtn.style.fontWeight = 'bold';
-surrenderBtn.style.border = '2px solid #ffffff';
-surrenderBtn.style.borderRadius = '8px';
-surrenderBtn.style.cursor = 'pointer';
-surrenderBtn.style.zIndex = '2000';
-surrenderBtn.style.display = 'none';
-
-(document.getElementById('gameContainer') || document.body).appendChild(surrenderBtn);
+// Surrender button (canvas-rendered, registered in canvasButtons.js)
+const surrenderBtn = CanvasUI.get('surrenderBtn');
 
 /* Arrest cinematic effect — separate from the station black fade. */
 const ARREST_SOUND_URL = "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/Arrest80.mp3";

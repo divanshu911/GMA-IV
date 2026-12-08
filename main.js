@@ -1590,8 +1590,8 @@ let camera = {
     lastInputY: 0,
     wasMoving: false
 };
-const jackBtn = document.getElementById('jackBtn');
-const exitBtn = document.getElementById('exitBtn');
+const jackBtn = CanvasUI.get('jackBtn');
+const exitBtn = CanvasUI.get('exitBtn');
 
 
 
@@ -1601,9 +1601,9 @@ if (jackBtn) {
 
         if (isInsideDealership && targetCar) {
             viewingCar = targetCar;
-            const carPanelName = document.getElementById('carPanelName');
-            const carPanelPrice = document.getElementById('carPanelPrice');
-            const carPanelStats = document.getElementById('carPanelStats');
+            const carPanelName = CanvasUI.get('carPanelName');
+            const carPanelPrice = CanvasUI.get('carPanelPrice');
+            const carPanelStats = CanvasUI.get('carPanelStats');
             if (carPanelName) carPanelName.innerText = viewingCar.type;
             if (carPanelPrice) carPanelPrice.innerText = "$" + carPrices[viewingCar.type];
             if (carPanelStats) carPanelStats.innerText = `Speed: ${Math.round(viewingCar.baseSpeed * 10)} | Handling: ${Math.round(viewingCar.turnSpeed * 1000)}`;
@@ -3322,7 +3322,7 @@ function syncGameplayButtonsWithFullMap() {
     ];
 
     for (const id of gameplayButtonIds) {
-        const button = document.getElementById(id);
+        const button = CanvasUI.get(id);
         if (!button) continue;
 
         button.style.visibility = mapOpen ? 'hidden' : '';
@@ -3754,6 +3754,8 @@ ctx.restore();
 if (fullMapClosing && mapProgress <= 0) {
     fullMapClosing = false;
 }
+// Canvas gameplay buttons (only the full-map RESPAWN button is visible here).
+CanvasUI.draw(ctx);
 return;
   }
 // Camera transform setup
@@ -4361,6 +4363,9 @@ ctx.restore();
     ctx.restore();
     }
 
+    // Canvas-drawn gameplay buttons (above the HUD, below fades/overlays).
+    CanvasUI.draw(ctx);
+
     // City montage: fade to / from black (screen space).
     if (typeof cityMontageActive !== "undefined" && cityMontageActive) {
         drawCityMontageOverlay(ctx);
@@ -4395,7 +4400,7 @@ updateGame(dt);
   requestAnimationFrame(gameLoop);
 }
 
-const restaurantBtn = document.getElementById('restaurantBtn');
+const restaurantBtn = CanvasUI.get('restaurantBtn');
 
 if (restaurantBtn) {
     restaurantBtn.addEventListener('click', () => {

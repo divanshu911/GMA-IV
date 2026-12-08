@@ -1000,7 +1000,7 @@ const nextY = p.y + (pdy / distance) * step;
 
   drawWorldMarkers(ctx) {}
 }
-const taxiBtn = document.getElementById('taxiBtn');
+const taxiBtn = CanvasUI.get('taxiBtn');
 if (taxiBtn) {
     taxiBtn.addEventListener('click', () => {
       if (player.money >= taxiManager.rentCost) {
@@ -1034,7 +1034,7 @@ const blackMarketZone = {
     radius: 65,
     soldTimes: savedBlackMarketSales
 };
-const blackMarketBtn = document.getElementById('blackMarketBtn');
+const blackMarketBtn = CanvasUI.get('blackMarketBtn');
 if (blackMarketBtn) {
     blackMarketBtn.style.right = '70%'; 
     blackMarketBtn.style.background = 'rgba(142, 68, 173, 0.7)'; 
@@ -1208,7 +1208,7 @@ const nearCompany = isWithinJobLocationRadiusCached(
     this.companyX, this.companyY, this.companyRadius
 );
 
-const btn = document.getElementById('truckBtn');
+const btn = CanvasUI.get('truckBtn');
 
 if (!this.isJobActive && nearCompany && !playerCar) {
     if (btn) btn.style.display = 'flex';
@@ -1266,7 +1266,7 @@ if (!this.isJobActive) return;
 const DEBUG_TRUCK_JOB_UNLOCK = false;
 let truckManager = new TruckJobManager(2491, 2206);
 
-const truckBtn = document.getElementById('truckBtn');
+const truckBtn = CanvasUI.get('truckBtn');
 if (truckBtn) {
     truckBtn.style.right = '70%'; 
     truckBtn.style.background = 'rgba(230, 126, 34, 0.7)'; 
@@ -1317,57 +1317,11 @@ window.addEventListener('load', () => {
     let carToRepair = null;
     let calculatedRepairCost = 0;
 
-    let repairModal = document.createElement('div');
-    repairModal.id = 'repairModal';
-    repairModal.style.position = 'absolute';
-    repairModal.style.top = '30%';
-    repairModal.style.left = '50%';
-    repairModal.style.transform = 'translate(-50%, -50%)';
-    repairModal.style.background = 'rgba(20, 20, 20, 0.95)';
-    repairModal.style.border = '2px solid #1abc9c';
-    repairModal.style.borderRadius = '10px';
-    repairModal.style.padding = '20px';
-    repairModal.style.color = '#ffffff';
-    repairModal.style.fontFamily = 'Arial, sans-serif';
-    repairModal.style.textAlign = 'center';
-    repairModal.style.zIndex = '2000';
-    repairModal.style.display = 'none';
-
-    repairModal.innerHTML = `
-        <h3 style="margin-top:0; color:#1abc9c;">CONFIRM?</h3>
-        <p id="repairModalText" style="margin:15px 0; font-size:14px; color:#ddd;"></p>
-        <div style="display:flex; justify-content:center; gap:15px; margin-top:15px;">
-            <button id="confirmRepairBtn" style="padding:8px 18px; background:#2ecc71; color:#fff; border:none; border-radius:5px; font-weight:bold; cursor:pointer;">✔️</button>
-            <button id="cancelRepairBtn" style="padding:8px 18px; background:#e74c3c; color:#fff; border:none; border-radius:5px; font-weight:bold; cursor:pointer;">❌</button>
-        </div>
-    `;
-    (document.getElementById('gameContainer') || document.body).appendChild(repairModal);
-
-    let towModal = document.createElement('div');
-    towModal.id = 'towModal';
-    towModal.style.position = 'absolute';
-    towModal.style.top = '30%';
-    towModal.style.left = '50%';
-    towModal.style.transform = 'translate(-50%, -50%)';
-    towModal.style.background = 'rgba(20, 20, 20, 0.95)';
-    towModal.style.border = '2px solid #e67e22';
-    towModal.style.borderRadius = '10px';
-    towModal.style.padding = '20px';
-    towModal.style.color = '#ffffff';
-    towModal.style.fontFamily = 'Arial, sans-serif';
-    towModal.style.textAlign = 'center';
-    towModal.style.zIndex = '2000';
-    towModal.style.display = 'none';
-
-    towModal.innerHTML = `
-        <h3 style="margin-top:0; color:#e67e22;">Tow Truck</h3>
-        <p id="towModalText" style="margin:15px 0; font-size:14px; color:#ddd;">Tow your vehicle to the Repair Garage for $250?</p>
-        <div style="display:flex; justify-content:center; gap:15px; margin-top:15px;">
-            <button id="confirmTowBtn" style="padding:8px 18px; background:#2ecc71; color:#fff; border:none; border-radius:5px; font-weight:bold; cursor:pointer;">Confirm ($250)</button>
-            <button id="cancelTowBtn" style="padding:8px 18px; background:#e74c3c; color:#fff; border:none; border-radius:5px; font-weight:bold; cursor:pointer;">Cancel</button>
-        </div>
-    `;
-    (document.getElementById('gameContainer') || document.body).appendChild(towModal);
+    // Confirmation panels are canvas dialogs (registered in canvasButtons.js).
+    // They keep the old interface: .style.display and the text elements'
+    // .innerText, so the handlers below are unchanged.
+    const repairModal = CanvasUI.get('repairModal');
+    const towModal = CanvasUI.get('towModal');
 
     if (repairGarageBtn) {
         repairGarageBtn.addEventListener('click', () => {
@@ -1396,7 +1350,7 @@ window.addEventListener('load', () => {
             calculatedRepairCost = missingHealth > 0 ? Math.max(50, rawCost) : 0;
             carToRepair = parkedCar;
 
-            const textElem = document.getElementById('repairModalText');
+            const textElem = CanvasUI.get('repairModalText');
             if (textElem) {
                 textElem.innerText = `Repair ${parkedCar.type || 'Vehicle'}?\nRepair Cost: $${calculatedRepairCost}`;
             }
@@ -1404,7 +1358,7 @@ window.addEventListener('load', () => {
         });
     }       
 
-    const confirmRepairBtn = document.getElementById('confirmRepairBtn');
+    const confirmRepairBtn = CanvasUI.get('confirmRepairBtn');
     if (confirmRepairBtn) {
         confirmRepairBtn.addEventListener('click', () => {
             if (carToRepair && calculatedRepairCost > 0) {
@@ -1425,7 +1379,7 @@ window.addEventListener('load', () => {
         });
     }
 
-    const cancelRepairBtn = document.getElementById('cancelRepairBtn');
+    const cancelRepairBtn = CanvasUI.get('cancelRepairBtn');
     if (cancelRepairBtn) {
         cancelRepairBtn.addEventListener('click', () => {
             repairModal.style.display = 'none';
@@ -1463,7 +1417,7 @@ window.addEventListener('load', () => {
         });
     }
 
-    const confirmTowBtn = document.getElementById('confirmTowBtn');
+    const confirmTowBtn = CanvasUI.get('confirmTowBtn');
     if (confirmTowBtn) {
         confirmTowBtn.addEventListener('click', () => {
             if (typeof playerCar !== 'undefined' && playerCar) {
@@ -1486,7 +1440,7 @@ window.addEventListener('load', () => {
         });
     }
 
-    const cancelTowBtn = document.getElementById('cancelTowBtn');
+    const cancelTowBtn = CanvasUI.get('cancelTowBtn');
     if (cancelTowBtn) {
         cancelTowBtn.addEventListener('click', () => {
             towModal.style.display = 'none';
@@ -1635,10 +1589,10 @@ function syncPlayerCarsStorage() {
 
 loadPlayerCars();
 
-const enterDealerBtn = document.getElementById('enterDealerBtn');
-const exitDealerBtn = document.getElementById('exitDealerBtn');
-const dealershipPanel = document.getElementById('dealershipPanel');
-const buyCarBtn = document.getElementById('buyCarBtn');
+const enterDealerBtn = CanvasUI.get('enterDealerBtn');
+const exitDealerBtn = CanvasUI.get('exitDealerBtn');
+const dealershipPanel = CanvasUI.get('dealershipPanel');
+const buyCarBtn = CanvasUI.get('buyCarBtn');
 
 if (enterDealerBtn) {
     enterDealerBtn.addEventListener('click', () => {
@@ -1677,7 +1631,7 @@ if (exitDealerBtn) {
     });
 }
 
-const closePanelBtn = document.getElementById('closePanelBtn');
+const closePanelBtn = CanvasUI.get('closePanelBtn');
 if (closePanelBtn) {
     closePanelBtn.addEventListener('click', () => {
         if (dealershipPanel) dealershipPanel.style.display = 'none';
@@ -1792,28 +1746,14 @@ houseImage.onload = () => {
 houseImage.src = "https://raw.githubusercontent.com/divanshu911/My-game-assets/refs/heads/main/house.jpg";
 
 function initHomeBtn(id, text, bg, bottom) {
-    let btn = document.getElementById(id);
-    if (!btn) {
-        btn = document.createElement('button');
-        btn.id = id;
-        btn.innerText = text;
-        btn.style.position = 'absolute';
-        btn.style.bottom = bottom;
-        btn.style.left = '50%';
-        btn.style.transform = 'translateX(-50%)';
-        btn.style.padding = '10px 18px';
-        btn.style.background = bg;
-        btn.style.color = '#ffffff';
-        btn.style.border = '2px solid white';
-        btn.style.borderRadius = '8px';
-        btn.style.fontWeight = 'bold';
-        btn.style.cursor = 'pointer';
-        btn.style.zIndex = '1000';
-        btn.style.display = 'none';
-        const container = document.getElementById('gameContainer') || document.body;
-        container.appendChild(btn);
-    }
-    return btn;
+    // Canvas-rendered button from the shared registry (canvasButtons.js).
+    // Position and colours are owned there; `bg` / `bottom` are kept only so
+    // existing call sites stay unchanged.
+    return CanvasUI.get(id) || CanvasUI.create(id, {
+        kind: 'text',
+        label: text,
+        place: (w, h) => ({ x: (GAME_WIDTH - w) / 2, y: GAME_HEIGHT - parseInt(bottom, 10) - h })
+    });
 }
 
 const leaveHomeBtn = initHomeBtn('leaveHomeBtn', 'LEAVE HOME', '#e74c3c', '110px');
@@ -2046,24 +1986,8 @@ function getRespawnStatus() {
     return { active: true, reason: "" };
 }
 
-const respawnBtn = document.createElement('button');
-respawnBtn.id = 'respawnBtn';
-respawnBtn.innerHTML = 'RESPAWN';
-respawnBtn.style.position = 'absolute';
-respawnBtn.style.bottom = '12px'; 
-respawnBtn.style.left = '50%';
-respawnBtn.style.transform = 'translateX(-50%)';
-respawnBtn.style.padding = '7px 16px';
-respawnBtn.style.fontFamily = 'Arial';
-respawnBtn.style.fontWeight = 'bold';
-respawnBtn.style.border = '2px solid white';
-respawnBtn.style.borderRadius = '5px';
-respawnBtn.style.cursor = 'pointer';
-respawnBtn.style.zIndex = '1000';
-respawnBtn.style.display = 'none'; 
-
-const container = document.getElementById('gameContainer') || document.body;
-container.appendChild(respawnBtn);
+// Canvas-rendered (registered in canvasButtons.js); drawn on the full map.
+const respawnBtn = CanvasUI.get('respawnBtn');
 
 respawnBtn.addEventListener('click', () => {
     let status = getRespawnStatus();
@@ -2114,13 +2038,9 @@ function updateRespawnButtonUI() {
 
         const status = getRespawnStatus();
 
-        if (status.active) {
-            respawnBtn.style.backgroundColor = '#f1c40f';
-            respawnBtn.style.color = '#000000';
-        } else {
-            respawnBtn.style.backgroundColor = '#7f8c8d';
-            respawnBtn.style.color = '#ffffff';
-        }
+        // Not available right now: dimmed look, still tappable so the
+        // existing click handler can explain why.
+        respawnBtn.dimmed = !status.active;
     } else {
         respawnBtn.style.display = 'none';
         respawnBtn.style.opacity = '0';
@@ -2150,13 +2070,6 @@ window.addEventListener('load', () => {
     }
     spawnPlayerOwnedCars();
 });
-// Dynamic positioning helper
-function repositionSirenButton() {
-    const exitBtn = document.getElementById('exitBtn');
-    if (exitBtn) {
-        // Work in logical stage coordinates (the siren button must live in the stage).
-        if (sirenBtn.parentElement !== gameStage) gameStage.appendChild(sirenBtn);
-        sirenBtn.style.right = (GAME_WIDTH - (exitBtn.offsetLeft + exitBtn.offsetWidth)) + 'px';
-        sirenBtn.style.bottom = (GAME_HEIGHT - exitBtn.offsetTop + 10) + 'px'; // 10px spacing above exitBtn
-    }
-}
+// The siren button sits directly above the exit-vehicle button; that layout
+// is owned by canvasButtons.js (police.js keeps the same no-op).
+function repositionSirenButton() { }
