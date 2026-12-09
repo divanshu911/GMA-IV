@@ -15,6 +15,30 @@ const MONEY_HUD = {
 };
 
 const MONEY_HUD_TEXT_X = 44;
+
+// Taxi job info lives inside the money / clock card as a third row.
+// The card grows by this much while a taxi job is active and eases back
+// to its original height (MONEY_HUD.h) afterwards.
+const MONEY_HUD_TAXI_ROW_H = 24;
+let moneyHudCardH = MONEY_HUD.h;
+let moneyHudCardLastT = 0;
+
+function updateMoneyHudCardHeight(taxiActive) {
+    const target = MONEY_HUD.h + (taxiActive ? MONEY_HUD_TAXI_ROW_H : 0);
+    const now = performance.now();
+    if (!moneyHudCardLastT) moneyHudCardLastT = now;
+    const dt = Math.min(0.05, (now - moneyHudCardLastT) / 1000);
+    moneyHudCardLastT = now;
+    moneyHudCardH += (target - moneyHudCardH) * (1 - Math.exp(-dt / 0.08));
+    if (Math.abs(target - moneyHudCardH) < 0.3) moneyHudCardH = target;
+    return moneyHudCardH;
+}
+
+// Bottom edge of the money / clock card (used by the canvas button layout
+// so the Special Actions column always sits right below the card).
+function getHudCardBottom() {
+    return MONEY_HUD.y + moneyHudCardH;
+}
 const MONEY_HUD_BASE_COLOR = "#f2f4f5";
 const MONEY_FLASH_MS = 450;
 
@@ -153,8 +177,11 @@ function drawMoneyCounterHUD(c, amount) {
         taxiManager &&
         taxiManager.isJobActive;
 
-    // During taxi jobs, show only the upper money panel.
-    const panelHeight = taxiActive ? moneyH : MONEY_HUD.h;
+    // The card is money + clock rows, plus a taxi row while a job is active.
+    const cardH = Math.round(updateMoneyHudCardHeight(!!taxiActive));
+    const panelHeight = cardH;
+    const taxiRowT = Math.max(0, Math.min(1,
+        (moneyHudCardH - MONEY_HUD.h) / MONEY_HUD_TAXI_ROW_H));
 
     const remaining = moneyCounterFlashUntil - Date.now();
 
@@ -175,14 +202,58 @@ function drawMoneyCounterHUD(c, amount) {
     );
 
     // Divider between money and clock rows.
-    if (!taxiActive) {
-        c.strokeStyle = "rgba(255,255,255,0.12)";
-        c.lineWidth = 1;
+    c.strokeStyle = "rgba(255,255,255,0.12)";
+    c.lineWidth = 1;
 
+    c.beginPath();
+    c.moveTo(x + 12, y + moneyH + 0.5);
+    c.lineTo(x + w - 12, y + moneyH + 0.5);
+    c.stroke();
+
+    // Taxi row: remaining time + status on a single line.
+    if (taxiRowT > 0.02 && typeof taxiManager.getHudInfo === "function") {
+        const info = taxiManager.getHudInfo();
+        const ry = y + MONEY_HUD.h;          // top of the taxi row
+        const rh = MONEY_HUD_TAXI_ROW_H;
+
+        c.save();
         c.beginPath();
-        c.moveTo(x + 12, y + moneyH + 0.5);
-        c.lineTo(x + w - 12, y + moneyH + 0.5);
+        c.rect(x, y, w, panelHeight);
+        c.clip();
+        c.globalAlpha = taxiRowT;
+
+        c.strokeStyle = "rgba(255,255,255,0.12)";
+        c.beginPath();
+        c.moveTo(x + 12, ry - 0.5);
+        c.lineTo(x + w - 12, ry - 0.5);
         c.stroke();
+
+        // Small stopwatch icon (same column as the clock icon).
+        const icx = x + 22, icy = ry + rh / 2 - 1;
+        c.strokeStyle = "#f1c40f";
+        c.lineWidth = 1.4;
+        c.beginPath();
+        c.arc(icx, icy + 0.5, 5, 0, Math.PI * 2);
+        c.moveTo(icx, icy - 4.5); c.lineTo(icx, icy - 7);
+        c.moveTo(icx - 1.5, icy - 7); c.lineTo(icx + 1.5, icy - 7);
+        c.moveTo(icx, icy + 0.5); c.lineTo(icx + 2.5, icy - 1.5);
+        c.stroke();
+
+        c.textBaseline = "middle";
+        c.shadowColor = "rgba(0,0,0,0.55)";
+        c.shadowBlur = 2;
+        c.shadowOffsetY = 1;
+
+        c.font = "bold 12px Arial";
+        c.fillStyle = "#f1c40f";
+        c.textAlign = "left";
+        c.fillText(info.secondsLeft + "s", x + 40, ry + rh / 2);
+
+        c.font = "bold 11px Arial";
+        c.fillStyle = "rgba(242,244,245,0.82)";
+        c.textAlign = "right";
+        c.fillText(info.status, x + w - 12, ry + rh / 2);
+        c.restore();
     }
 
     // Money-change flash.
@@ -3318,7 +3389,11 @@ function syncGameplayButtonsWithFullMap() {
         'sleepBtn',
         'exitHomeBtn',
         'surrenderBtn',
-        'punchBtn'
+        'punchBtn',
+        'raceJoinButton',
+        'actionPunch',
+        'actionEnterExit',
+        'actionInteract'
     ];
 
     for (const id of gameplayButtonIds) {

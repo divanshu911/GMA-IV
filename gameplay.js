@@ -980,22 +980,19 @@ const nextY = p.y + (pdy / distance) * step;
     ctx.restore();
     }
 
-    if (this.isJobActive) {
-      ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
-      ctx.fillRect(20, 80, 180, 70);
-      ctx.fillStyle = "#f1c40f";
-      ctx.font = "14px Arial";
-      ctx.textAlign = "left";
+    // The remaining time / status readout is now the third row of the
+    // money / clock card (drawMoneyCounterHUD in main.js, via getHudInfo()).
+  }
 
-      const secondsLeft = Math.max(0, Math.floor(this.rentTimer / 60));
-      ctx.fillText(` TIME LEFT: ${secondsLeft}s`, 35, 105);
+  // Same values the old standalone Taxi UI panel showed.
+  getHudInfo() {
+    const secondsLeft = Math.max(0, Math.floor(this.rentTimer / 60));
 
-      let status = "Searching...";
-      if (this.passengerState === "approaching") status = "Pickup...";
-      if (this.hasPassenger) status = "Ferrying...";
+    let status = "Searching...";
+    if (this.passengerState === "approaching") status = "Pickup...";
+    if (this.hasPassenger) status = "Ferrying...";
 
-      ctx.fillText(`STATUS: ${status}`, 35, 130);
-    }
+    return { secondsLeft, status };
   }
 
   drawWorldMarkers(ctx) {}

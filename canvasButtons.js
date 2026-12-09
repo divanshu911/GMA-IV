@@ -19,6 +19,18 @@
  *
  *  press   -> 'pointerdown' listeners run immediately
  *  release -> 'click' listeners run if the pointer is still on the button
+ *
+ * HUD LAYOUT (contextual buttons are NOT placed one by one any more):
+ *  - ACTION ZONE (bottom-right, 3 permanent slots, the only buttons that may
+ *    grey out): PUNCH | ENTER/EXIT | INTERACT. The slots are real canvas
+ *    buttons that forward press/release to the existing facade of the
+ *    interaction currently selected (jackBtn/exitBtn, punchBtn, and the ten
+ *    location/job/house facades). The facades stay the source of truth for
+ *    visibility and for every click handler; they are just never drawn alone.
+ *  - SPECIAL ACTIONS column (below the money/clock card): SURRENDER, JOIN RACE,
+ *    LEAVE HOME and TOW / LEAVE RACE (always last = bottom-most). Only
+ *    buttons whose own conditions are met are shown.
+ *  - VEHICLE CONTROLS bar (below the minimap, only while in a vehicle): SIREN.
  * ========================================================================== */
 
 const CanvasUI = (function () {
@@ -54,6 +66,7 @@ const CanvasUI = (function () {
     };
 
     const PRESSED_SCALE = 0.95;
+    const SLOT_D = 52;                 // action-zone circle diameter (logical px)
 
     // ------------------------------------------------------------------
     // Text measuring (private offscreen context, independent of drawGame)
@@ -120,6 +133,7 @@ const CanvasUI = (function () {
     // ------------------------------------------------------------------
     // Button facade
     // ------------------------------------------------------------------
+    const hudPanels = { special: null, vehicle: null };   // rects set by layoutHud()
     const registry = new Map();      // id -> button | dialog | text line
     const buttonOrder = [];          // standalone buttons, draw order
     const dialogs = [];              // modal-style panels (draw last)
@@ -161,6 +175,17 @@ const CanvasUI = (function () {
         b.dimWhen = null;                      // optional () => boolean for the above
         b.disabled = false;                    // visual + not clickable
         b.hideInCutscene = !!opts.hideInCutscene;
+        b.group = opts.group || null;          // 'slot' | 'special' | 'vehicle' | 'interact' | 'enterExit' | 'punch'
+        b.fontOverride = opts.font || null;    // compact text buttons
+        b.padX = opts.padX;                    // overrides THEME.pillPadX
+        b.minW = opts.minW;                    // overrides THEME.pillMinW
+        b.fixedW = opts.fixedW || 0;
+        b.fixedH = opts.h || 0;
+        b.ownHitSlop = opts.hitSlop;           // overrides THEME.hitSlop
+        b.visibleWhen = opts.visibleWhen || null;
+        b.circle = !!opts.circle;              // circular hit area (action zone)
+        b.virtual = !!opts.virtual;            // logic-only facade: presented by an action slot, never drawn/hit itself
+        b._fade = 1;                           // layout fade-in multiplier
         b.parent = opts.parent || null;        // owning dialog, if any
         if (b.parent) b.style.display = '';    // dialog children follow their dialog's display
         b._rect = null;                        // set by dialog layout for children
@@ -175,6 +200,7 @@ const CanvasUI = (function () {
                 get() {
                     if (this.style.display === 'none' || this.style.visibility === 'hidden') return false;
                     if (this.parent && !this.parent.isVisible) return false;
+                    if (this.visibleWhen && !this.visibleWhen()) return false;
                     return uiGateOpen(this);
                 }
             },
@@ -187,8 +213,16 @@ const CanvasUI = (function () {
 
         b.size = function () {
             if (this.kind === 'icon') return { w: THEME.iconSize, h: THEME.iconSize };
-            const tw = measure(this.label, THEME.font);
-            return { w: Math.max(THEME.pillMinW, Math.ceil(tw) + THEME.pillPadX * 2), h: THEME.pillH };
+            if (this.kind === 'action') return { w: SLOT_D, h: SLOT_D };
+            if (this.kind === 'badge') return { w: 18, h: 18 };
+            const font = this.fontOverride || THEME.font;
+            const padX = this.padX !== undefined ? this.padX : THEME.pillPadX;
+            const minW = this.minW !== undefined ? this.minW : THEME.pillMinW;
+            const tw = measure(this.label, font);
+            return {
+                w: this.fixedW || Math.max(minW, Math.ceil(tw) + padX * 2),
+                h: this.fixedH || THEME.pillH
+            };
         };
 
         // Where the registry puts this button (before overlap resolution).
@@ -377,10 +411,72 @@ const CanvasUI = (function () {
         if (!isNaN(o)) a = Math.max(0, Math.min(1, o));
         if (b.disabled) a *= 0.45;
         else if (b.dimmed) a *= 0.5;
+        a *= b._fade;
         return a;
     }
 
+    // Action-zone slot: round, always drawn; greyed out when unavailable.
+    function drawSlot(ctx, b, state) {
+        const r = b.rect();
+        const on = !b.disabled;
+        const pressed = on && state === 'pressed';
+        const hover = on && state === 'hover';
+        const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+        const rad = r.w / 2 * (pressed ? PRESSED_SCALE : 1);
+
+        ctx.save();
+        ctx.globalAlpha = on ? 1 : 0.42;
+        ctx.shadowColor = THEME.shadow;
+        ctx.shadowBlur = on ? 8 : 4;
+        ctx.shadowOffsetY = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy + (pressed ? 1 : 0), rad, 0, Math.PI * 2);
+        ctx.fillStyle = pressed ? THEME.fillPressed : (hover ? THEME.fillHover : (on ? THEME.fill : 'rgba(22,24,30,0.70)'));
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.lineWidth = on ? 1.8 : 1.2;
+        ctx.strokeStyle = on ? (hover || pressed ? THEME.borderPressed : 'rgba(255,255,255,0.55)') : 'rgba(255,255,255,0.22)';
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(0,0,0,0.7)';
+        ctx.shadowBlur = 2;
+        ctx.shadowOffsetY = 1;
+        ctx.font = '20px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+        ctx.fillStyle = THEME.text;
+        ctx.fillText(b.slotIcon || '', cx, cy - 6);
+        ctx.font = 'bold 8px Arial, Helvetica, sans-serif';
+        try { ctx.letterSpacing = '0.4px'; } catch (e) { }
+        ctx.fillStyle = on ? THEME.text : THEME.textDim;
+        ctx.fillText(b.slotLabel || '', cx, cy + 14);
+        try { ctx.letterSpacing = '0px'; } catch (e) { }
+        ctx.restore();
+    }
+
+    // Small count badge on INTERACT when several interactions are in range.
+    function drawBadge(ctx, b, state) {
+        const r = b.rect();
+        const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, r.w / 2, 0, Math.PI * 2);
+        ctx.fillStyle = state === 'pressed' ? '#c89b0a' : '#f1c40f';
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+        ctx.stroke();
+        ctx.fillStyle = '#111';
+        ctx.font = 'bold 11px Arial, Helvetica, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(b.label, cx, cy + 0.5);
+        ctx.restore();
+    }
+
     function drawButton(ctx, b, state) {
+        if (b.kind === 'action') return drawSlot(ctx, b, state);
+        if (b.kind === 'badge') return drawBadge(ctx, b, state);
         const r = b.rect();
         const alpha = buttonAlpha(b);
         if (alpha <= 0) return;
@@ -407,7 +503,7 @@ const CanvasUI = (function () {
             x += dw / 2; y += dh / 2 + 1; w -= dw; h -= dh;
         }
 
-        drawPanelChrome(ctx, x, y, w, h, THEME.radius, fill, stroke, pressed || hover ? 1.8 : 1.5);
+        drawPanelChrome(ctx, x, y, w, h, Math.min(THEME.radius, h / 2), fill, stroke, pressed || hover ? 1.8 : 1.5);
 
         ctx.shadowColor = 'rgba(0,0,0,0.7)';
         ctx.shadowBlur = 2;
@@ -429,7 +525,7 @@ const CanvasUI = (function () {
             ctx.strokeStyle = 'rgba(255,255,255,0.55)';
             ctx.stroke();
         } else {
-            ctx.font = THEME.font;
+            ctx.font = b.fontOverride || THEME.font;
             try { ctx.letterSpacing = '0.6px'; } catch (e) { }
             ctx.fillText(b.label, x + w / 2, y + h / 2 + 0.5);
             try { ctx.letterSpacing = '0px'; } catch (e) { }
@@ -493,6 +589,7 @@ const CanvasUI = (function () {
     }
 
     function canPress(b) {
+        if (b.virtual) return false;
         if (!b.isVisible || b.disabled) return false;
         if (b.style.pointerEvents === 'none') return false;
         const o = parseFloat(b.style.opacity);
@@ -502,6 +599,19 @@ const CanvasUI = (function () {
 
     function inRect(r, x, y, slop) {
         return x >= r.x - slop && x <= r.x + r.w + slop && y >= r.y - slop && y <= r.y + r.h + slop;
+    }
+
+    // Button hit area: circles for the action zone, otherwise the rectangle
+    // plus the button's own touch tolerance.
+    function hitsBtn(b, x, y) {
+        const r = b.rect();
+        const slop = b.ownHitSlop !== undefined ? b.ownHitSlop : THEME.hitSlop;
+        if (b.circle) {
+            const dx = x - (r.x + r.w / 2), dy = y - (r.y + r.h / 2);
+            const rad = r.w / 2 + slop;
+            return dx * dx + dy * dy <= rad * rad;
+        }
+        return inRect(r, x, y, slop);
     }
 
     // Returns the pressable button under (x, y), or {swallow:true} for a dialog
@@ -520,7 +630,17 @@ const CanvasUI = (function () {
         }
         for (let i = buttonOrder.length - 1; i >= 0; i--) {
             const b = buttonOrder[i];
-            if (canPress(b) && inRect(b.rect(), x, y, THEME.hitSlop)) return { btn: b };
+            if (b.group === 'slot' && b.isVisible && b.disabled && hitsBtn(b, x, y)) {
+                return { swallow: true };       // greyed slot: absorb the tap, do nothing
+            }
+            if (canPress(b) && hitsBtn(b, x, y)) return { btn: b };
+        }
+        // Shared HUD panels absorb taps on their padding (no joystick start).
+        if (uiGateOpen(null)) {
+            for (const k in hudPanels) {
+                const p = hudPanels[k];
+                if (p && inRect(p, x, y, 0)) return { swallow: true };
+            }
         }
         return null;
     }
@@ -553,7 +673,7 @@ const CanvasUI = (function () {
         const p = toLogical(e);
         if (e.pointerType === 'mouse' || e.pointerType === 'pen') mouse = p;
         const b = presses.get(e.pointerId);
-        if (b) b._pressInside = inRect(b.rect(), p.x, p.y, THEME.hitSlop);
+        if (b) b._pressInside = hitsBtn(b, p.x, p.y);
     }
 
     function endPress(e, activate) {
@@ -625,6 +745,7 @@ const CanvasUI = (function () {
         for (let i = 0; i < buttonOrder.length; i++) {
             const b = buttonOrder[i];
             b._dy = 0;
+            if (b.group) continue;               // laid out by layoutHud()
             if (!b.isVisible) continue;
             const base = b.baseRect();
             let y = base.y;
@@ -644,6 +765,182 @@ const CanvasUI = (function () {
     }
 
     // ------------------------------------------------------------------
+    // HUD layout: action zone, special-actions column, vehicle bar
+    // ------------------------------------------------------------------
+    const W = GAME_WIDTH, H = GAME_HEIGHT;
+
+    // Action-zone circle centres (controller-style triangle, bottom-right).
+    const SLOT_POS = {
+        actionPunch:     { x: W - 85, y: 234 },
+        actionEnterExit: { x: W - 33, y: 283 },
+        actionInteract:  { x: W - 89, y: 325 }
+    };
+
+    // Every contextual location / job / house interaction. Order = priority
+    // when several appear in the same frame (same order the F key always used).
+    const INTERACT_IDS = [
+        'taxiBtn', 'blackMarketBtn', 'restaurantBtn', 'truckBtn', 'repairGarageBtn',
+        'enterDealerBtn', 'exitDealerBtn', 'enterHomeBtn', 'sleepBtn', 'exitHomeBtn'
+    ];
+    const INTERACT_INFO = {
+        taxiBtn:         { icon: '🚕', label: 'TAXI' },
+        blackMarketBtn:  { icon: '💸', label: 'MARKET' },
+        restaurantBtn:   { icon: '🍔', label: 'EAT' },
+        truckBtn:        { icon: '🚚', label: 'CARGO' },
+        repairGarageBtn: { icon: '🔧', label: 'REPAIR' },
+        enterDealerBtn:  { icon: '🏢', label: 'DEALER' },
+        exitDealerBtn:   { icon: '🚪', label: 'EXIT' },
+        enterHomeBtn:    { icon: '🏠', label: 'HOME' },
+        sleepBtn:        { icon: '🛌', label: 'SLEEP' },
+        exitHomeBtn:     { icon: '🚪', label: 'EXIT' }
+    };
+
+    // Top -> bottom. TOW / LEAVE RACE is deliberately LAST: it is always the
+    // bottom-most button of the column whenever it is visible.
+    const SPECIAL_IDS = ['surrenderBtn', 'raceJoinButton', 'leaveHomeBtn', 'towTruckBtn'];
+    const VEHICLE_IDS = ['sirenBtn'];     // future: horn, indicators, lights...
+
+    const COL = { x: 20, pad: 4, btnW: 100, btnH: 26, gap: 5, belowCard: 6, fadeSec: 0.15, glide: 0.09 };
+    const VBAR = { right: W - 8, y: 172, pad: 4, gap: 4 };
+    const CARD_BOTTOM_FALLBACK = 101;     // MONEY_HUD.y + MONEY_HUD.h
+
+    // INTERACT selection state: the interaction that became available most
+    // recently wins (you are walking towards it); the badge can cycle.
+    const interact = { appeared: {}, counter: 0, sel: null, manual: false, cands: [] };
+
+    function computeInteract() {
+        const cands = INTERACT_IDS.map(id => registry.get(id)).filter(b => b && b.isVisible);
+        const ids = cands.map(b => b.id);
+        let added = false;
+        ids.forEach(id => { if (!interact.appeared[id]) { interact.appeared[id] = ++interact.counter; added = true; } });
+        Object.keys(interact.appeared).forEach(id => { if (ids.indexOf(id) < 0) delete interact.appeared[id]; });
+        if (added) interact.manual = false;
+        const keep = interact.manual && interact.sel && ids.indexOf(interact.sel.id) >= 0;
+        if (!keep) {
+            let best = null, bestN = -1;
+            cands.forEach(b => { if (interact.appeared[b.id] > bestN) { best = b; bestN = interact.appeared[b.id]; } });
+            interact.sel = best;
+            interact.manual = false;
+        }
+        interact.cands = cands;
+        return interact;
+    }
+
+    function cycleInteract() {
+        const st = computeInteract();
+        if (st.cands.length < 2) return;
+        const i = st.cands.indexOf(st.sel);
+        st.sel = st.cands[(i + 1) % st.cands.length];
+        st.manual = true;
+    }
+
+    // F key: run exactly what the INTERACT slot currently shows.
+    function triggerInteract() {
+        const st = computeInteract();
+        if (st.sel) fire(st.sel, 'click', makeEvent('click', st.sel, null));
+    }
+
+    function centreRect(pos, d) { return { x: pos.x - d / 2, y: pos.y - d / 2, w: d, h: d }; }
+
+    function setSlot(slot, target, icon, label) {
+        slot.target = target;
+        slot.slotIcon = icon;
+        slot.slotLabel = label;
+        slot.disabled = !target;
+        slot.style.display = 'flex';
+        slot._rect = centreRect(SLOT_POS[slot.id], SLOT_D);
+    }
+
+    const spState = {};          // special-column glide / fade state per button
+    let layoutLastT = 0;
+
+    function layoutHud() {
+        const now = performance.now();
+        if (!layoutLastT) layoutLastT = now;
+        const dt = Math.min(0.05, (now - layoutLastT) / 1000);
+        layoutLastT = now;
+
+        // ---- Action zone ----
+        const punchB = registry.get('punchBtn');
+        const jackB = registry.get('jackBtn');
+        const exitB = registry.get('exitBtn');
+        setSlot(registry.get('actionPunch'),
+            punchB && punchB.isVisible ? punchB : null, '👊', 'PUNCH');
+        if (jackB && jackB.isVisible) setSlot(registry.get('actionEnterExit'), jackB, '🚘', 'ENTER');
+        else if (exitB && exitB.isVisible) setSlot(registry.get('actionEnterExit'), exitB, '👟', 'EXIT');
+        else setSlot(registry.get('actionEnterExit'), null, '🚘', 'ENTER');
+
+        const st = computeInteract();
+        const info = st.sel ? INTERACT_INFO[st.sel.id] : null;
+        setSlot(registry.get('actionInteract'), st.sel, info ? info.icon : '✋', info ? info.label : 'USE');
+
+        const badge = registry.get('actionInteractCycle');
+        const ip = SLOT_POS.actionInteract;
+        badge.label = String(st.cands.length);
+        badge.style.display = st.cands.length > 1 ? 'flex' : 'none';
+        badge._rect = { x: ip.x - 27, y: ip.y - 27, w: 18, h: 18 };   // on the upper-left rim of INTERACT
+
+        // ---- Special actions column ----
+        const cardBottom = typeof getHudCardBottom === 'function' ? getHudCardBottom() : CARD_BOTTOM_FALLBACK;
+        const items = SPECIAL_IDS.map(id => registry.get(id)).filter(b => b && b.isVisible);
+        Object.keys(spState).forEach(id => { if (!items.some(b => b.id === id)) delete spState[id]; });
+        hudPanels.special = null;
+        if (items.length) {
+            const top = cardBottom + COL.belowCard + COL.pad;
+            const pitch = COL.btnH + COL.gap;
+            const k = 1 - Math.exp(-dt / COL.glide);
+            let prevY = null, maxFade = 0;
+            items.forEach((b, i) => {
+                const target = top + i * pitch;
+                let s = spState[b.id];
+                if (!s) s = spState[b.id] = { y: target, a: 0 };
+                else s.y += (target - s.y) * k;
+                if (Math.abs(target - s.y) < 0.3) s.y = target;
+                // Never closer than one pitch to the item above, never above the card.
+                s.y = Math.max(s.y, prevY === null ? top : prevY + pitch);
+                prevY = s.y;
+                s.a = Math.min(1, s.a + dt / COL.fadeSec);
+                b._fade = s.a;
+                maxFade = Math.max(maxFade, s.a);
+                b._rect = { x: COL.x + COL.pad, y: Math.round(s.y), w: COL.btnW, h: COL.btnH };
+            });
+            const first = spState[items[0].id].y, last = spState[items[items.length - 1].id].y;
+            hudPanels.special = {
+                x: COL.x, y: Math.round(first) - COL.pad,
+                w: COL.btnW + COL.pad * 2, h: Math.round(last - first) + COL.btnH + COL.pad * 2,
+                alpha: maxFade
+            };
+        }
+
+        // ---- Vehicle controls bar (only while in a vehicle) ----
+        const vitems = VEHICLE_IDS.map(id => registry.get(id)).filter(b => b && b.isVisible);
+        hudPanels.vehicle = null;
+        if (vitems.length) {
+            let total = VBAR.pad * 2 + VBAR.gap * (vitems.length - 1);
+            const sizes = vitems.map(b => b.size());
+            sizes.forEach(s => { total += s.w; });
+            let x = VBAR.right - total + VBAR.pad;
+            const bh = sizes[0].h;
+            vitems.forEach((b, i) => {
+                b._rect = { x: Math.round(x), y: VBAR.y + VBAR.pad, w: sizes[i].w, h: sizes[i].h };
+                x += sizes[i].w + VBAR.gap;
+            });
+            hudPanels.vehicle = { x: VBAR.right - total, y: VBAR.y, w: total, h: bh + VBAR.pad * 2, alpha: 1 };
+        }
+    }
+
+    function drawHudPanels(ctx) {
+        for (const k in hudPanels) {
+            const p = hudPanels[k];
+            if (!p) continue;
+            ctx.save();
+            ctx.globalAlpha = p.alpha;
+            drawPanelChrome(ctx, p.x, p.y, p.w, p.h, 12, 'rgba(10,12,16,0.50)', 'rgba(255,255,255,0.16)', 1.2);
+            ctx.restore();
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Frame draw
     // ------------------------------------------------------------------
     let lastCursor = '';
@@ -653,6 +950,7 @@ const CanvasUI = (function () {
         if (typeof renderingGameplayUnderMap !== 'undefined' && renderingGameplayUnderMap) return;
 
         resolveOverlaps();
+        layoutHud();
 
         let hoverBtn = null;
         if (mouse) {
@@ -665,10 +963,11 @@ const CanvasUI = (function () {
         ctx.shadowColor = 'transparent';
         ctx.globalAlpha = 1;
 
+        drawHudPanels(ctx);
         for (let i = 0; i < buttonOrder.length; i++) {
             const b = buttonOrder[i];
             if (b.dimWhen) { try { b.dimmed = !!b.dimWhen(); } catch (e) { b.dimmed = false; } }
-            if (!b.isVisible) continue;
+            if (b.virtual || !b.isVisible) continue;
             drawButton(ctx, b, stateOf(b, hoverBtn));
         }
         for (let i = 0; i < dialogs.length; i++) {
@@ -684,72 +983,70 @@ const CanvasUI = (function () {
     }
 
     // ------------------------------------------------------------------
-    // Layout helpers (positions keep the old CSS locations on the stage)
-    // ------------------------------------------------------------------
-    const W = GAME_WIDTH, H = GAME_HEIGHT;
-    const OLD_ICON_HALF = 35;                      // old 70px circles
-    const ICON_CY = H - H * 0.25 - OLD_ICON_HALF;  // old bottom: 25%
-
-    // Same centre as the old circle that sat `rightPct` from the right edge.
-    const iconRight = (rightPct, cy, extraShiftX) => (w, h) => ({
-        x: W - W * rightPct / 100 - OLD_ICON_HALF - (extraShiftX || 0) - w / 2,
-        y: (cy === undefined ? ICON_CY : cy) - h / 2
-    });
-    const centerBottomPx = px => (w, h) => ({ x: (W - w) / 2, y: H - px - h });
-    const centerBottomPct = pct => (w, h) => ({ x: (W - w) / 2, y: H - H * pct / 100 - h });
-
-    // ------------------------------------------------------------------
     // Registry of every gameplay button
     // ------------------------------------------------------------------
     function buildRegistry() {
-        // --- vehicle / on-foot actions (right side) ---
-        createButton('jackBtn', { kind: 'icon', label: '🚘', place: iconRight(10), hideInCutscene: true });
-        createButton('exitBtn', { kind: 'icon', label: '👟', place: iconRight(10), hideInCutscene: true });
-        createButton('punchBtn', { kind: 'icon', label: '👊', place: iconRight(10, 265 + OLD_ICON_HALF), hideInCutscene: true });
-
-        // --- location interactions (row at 25% from the bottom) ---
-        createButton('taxiBtn', { kind: 'icon', label: '🚕', place: iconRight(25), hideInCutscene: true });
-        createButton('restaurantBtn', { kind: 'icon', label: '🍔', place: iconRight(40), hideInCutscene: true });
-        createButton('blackMarketBtn', { kind: 'icon', label: '💸', place: iconRight(70), hideInCutscene: true });
-        createButton('truckBtn', { kind: 'icon', label: '🚚', place: iconRight(70), hideInCutscene: true });
-
-        // --- home ---
-        createButton('enterHomeBtn', { kind: 'icon', label: '🏠', place: iconRight(55, undefined, 0.0 + 77), hideInCutscene: true });
-        createButton('sleepBtn', { kind: 'icon', label: '🛌', place: iconRight(40), hideInCutscene: true });
-        createButton('exitHomeBtn', { kind: 'icon', label: '🚪', place: iconRight(25), hideInCutscene: true });
-        createButton('leaveHomeBtn', {
-            kind: 'text', label: 'LEAVE HOME', variant: 'danger', hideInCutscene: true,
-            place: (w, h) => ({ x: W / 2 + w * 0.1, y: H - 110 - h })
+        // --- ACTION ZONE slots (always drawn; the only buttons that grey out) ---
+        const slotOpts = { kind: 'action', group: 'slot', circle: true, hitSlop: 4, hideInCutscene: true };
+        const slots = ['actionPunch', 'actionEnterExit', 'actionInteract'].map(id => {
+            const slot = createButton(id, slotOpts);
+            slot.style.display = 'flex';
+            slot.target = null;
+            slot.disabled = true;
+            slot.addEventListener('pointerdown', e => {
+                slot._t = slot.target;
+                if (slot._t) fire(slot._t, 'pointerdown', e);
+            });
+            slot.addEventListener('click', e => {
+                const t = slot._t;
+                slot._t = null;
+                if (t && t.isVisible) fire(t, 'click', e);
+            });
+            return slot;
         });
+        const badge = createButton('actionInteractCycle', { kind: 'badge', group: 'slot', circle: true, hitSlop: 6, hideInCutscene: true });
+        badge.addEventListener('click', cycleInteract);
 
-        // --- garage / tow ---
-        createButton('repairGarageBtn', { kind: 'text', label: 'REPAIR GARAGE', place: centerBottomPx(110) });
-        createButton('towTruckBtn', {
-            kind: 'text', label: 'TOW ($250)', place: (w, h) => ({ x: 70, y: H - 20 - h }),
+        // --- Facades whose handlers/visibility logic gameplay code owns.
+        //     They are never drawn on their own; the slots/column/bar above
+        //     present and trigger them. ---
+        createButton('punchBtn',  { kind: 'icon', label: '👊', group: 'punch',     virtual: true, hideInCutscene: true });
+        createButton('jackBtn',   { kind: 'icon', label: '🚘', group: 'enterExit', virtual: true, hideInCutscene: true });
+        createButton('exitBtn',   { kind: 'icon', label: '👟', group: 'enterExit', virtual: true, hideInCutscene: true });
+
+        // INTERACT: jobs, locations, house, dealership, garage, sleep.
+        [['taxiBtn', '🚕'], ['restaurantBtn', '🍔'], ['blackMarketBtn', '💸'], ['truckBtn', '🚚'],
+         ['enterHomeBtn', '🏠'], ['sleepBtn', '🛌'], ['exitHomeBtn', '🚪']].forEach(p => {
+            createButton(p[0], { kind: 'icon', label: p[1], group: 'interact', virtual: true, hideInCutscene: true });
+        });
+        createButton('repairGarageBtn', { kind: 'text', label: 'REPAIR GARAGE', group: 'interact', virtual: true });
+        createButton('enterDealerBtn', { kind: 'text', label: 'ENTER DEALERSHIP', group: 'interact', virtual: true, hideInCutscene: true });
+        createButton('exitDealerBtn', { kind: 'text', label: 'EXIT DEALERSHIP', group: 'interact', virtual: true, hideInCutscene: true });
+
+        // SPECIAL ACTIONS column (compact, same size for all).
+        const sp = { kind: 'text', group: 'special', font: 'bold 11px Arial, Helvetica, sans-serif',
+                     fixedW: COL.btnW, h: COL.btnH, hitSlop: 2 };
+        createButton('surrenderBtn', Object.assign({ label: 'SURRENDER', variant: 'danger' }, sp));
+        createButton('raceJoinButton', Object.assign({ label: 'JOIN RACE', variant: 'invite' }, sp));
+        createButton('leaveHomeBtn', Object.assign({ label: 'LEAVE HOME', variant: 'danger', hideInCutscene: true }, sp));
+        createButton('towTruckBtn', Object.assign({
+            label: 'TOW ($250)',
             // Same button becomes LEAVE RACE during a race: dangerous action look.
             variantWhen: b => (b.label === 'LEAVE RACE' ? 'danger' : 'default')
-        });
+        }, sp));
 
-        // --- dealership ---
-        createButton('enterDealerBtn', { kind: 'text', label: 'ENTER DEALERSHIP', place: centerBottomPct(20), hideInCutscene: true });
-        createButton('exitDealerBtn', { kind: 'text', label: 'EXIT DEALERSHIP', place: centerBottomPct(15), hideInCutscene: true });
-
-        // --- police ---
-        createButton('surrenderBtn', { kind: 'text', label: 'SURRENDER', variant: 'danger', place: centerBottomPx(20) });
+        // VEHICLE CONTROLS bar (only while the player is in a vehicle).
         createButton('sirenBtn', {
-            kind: 'text', label: '🚨 SIREN: OFF',
-            // Directly above the exit-vehicle button, right edges aligned.
-            place: (w, h) => {
-                const ex = registry.get('exitBtn').baseRect();
-                return { x: ex.x + ex.w - w, y: ex.y - 10 - h };
-            }
+            kind: 'text', label: '🚨 SIREN: OFF', group: 'vehicle',
+            font: 'bold 11px Arial, Helvetica, sans-serif', padX: 8, minW: 0, h: 22, hitSlop: 10,
+            visibleWhen: () => typeof playerCar !== 'undefined' && !!playerCar
         });
 
-        // --- race ---
-        createButton('raceJoinButton', { kind: 'text', label: 'JOIN RACE', variant: 'invite', place: centerBottomPct(18) });
-
-        // --- full-map respawn ---
-        createButton('respawnBtn', { kind: 'text', label: 'RESPAWN', hideInCutscene: true, place: centerBottomPx(12) });
+        // --- full-map respawn (separate full-screen flow, intentionally not part of the HUD layout) ---
+        createButton('respawnBtn', {
+            kind: 'text', label: 'RESPAWN', hideInCutscene: true,
+            place: (w, h) => ({ x: (W - w) / 2, y: H - 12 - h })
+        });
 
         // --- confirm panels (buttons are registered by the dialogs) ---
         createDialog('repairModal', {
@@ -818,6 +1115,16 @@ const CanvasUI = (function () {
         create: (id, opts) => registry.get(id) || createButton(id, opts),
         draw: draw,
         hitTest: hitTest,
+        // F key: trigger whatever the INTERACT slot currently shows.
+        triggerInteract: triggerInteract,
+        // Read-only layout snapshot (used by the layout tests).
+        debugLayout: () => ({
+            panels: JSON.parse(JSON.stringify(hudPanels)),
+            interact: { sel: interact.sel && interact.sel.id, cands: interact.cands.map(b => b.id) },
+            rects: Object.fromEntries(Array.from(registry.entries())
+                .filter(e => e[1].isCanvasButton && !e[1].parent && !e[1].virtual && e[1].isVisible)
+                .map(e => [e[0], Object.assign({ disabled: !!e[1].disabled }, e[1].rect())]))
+        }),
         // True when (logical x, y) is over a visible gameplay button/panel.
         isOverUI: (x, y) => !!hitTest(x, y)
     };

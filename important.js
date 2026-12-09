@@ -1315,7 +1315,6 @@ const CLOCK_HUD = {
 };
 
 const CLOCK_NORMAL_Y = 65;
-const CLOCK_TAXI_Y = 158;
 
 let clockHudY = CLOCK_NORMAL_Y;
 let clockHudLastT = 0;
@@ -1335,36 +1334,9 @@ function drawClock() {
     const h = Math.floor(totalMinutes / 60) % 24;
     const m = totalMinutes % 60;
 
-    const taxiActive =
-        typeof taxiManager !== "undefined" &&
-        taxiManager &&
-        taxiManager.isJobActive;
-
-    const targetY = taxiActive
-        ? CLOCK_TAXI_Y
-        : CLOCK_NORMAL_Y;
-
-    // Smooth movement between attached and detached positions.
-    const now = performance.now();
-
-    if (!clockHudLastT) {
-        clockHudLastT = now;
-    }
-
-    const dt = Math.min(
-        0.05,
-        (now - clockHudLastT) / 1000
-    );
-
-    clockHudLastT = now;
-
-    const blend = 1 - Math.exp(-dt / 0.12);
-
-    clockHudY += (targetY - clockHudY) * blend;
-
-    if (Math.abs(targetY - clockHudY) < 0.15) {
-        clockHudY = targetY;
-    }
+    // The clock always stays in the lower row of the money card; the card
+    // itself grows during taxi jobs (see drawMoneyCounterHUD).
+    clockHudY = CLOCK_NORMAL_Y;
 
     const x = CLOCK_HUD.x;
     const y = clockHudY;
@@ -1373,80 +1345,6 @@ function drawClock() {
     const r = CLOCK_HUD.r;
 
     ctx.save();
-
-    // Only draw an independent panel when detached.
-    if (taxiActive) {
-        ctx.shadowColor = "rgba(0,0,0,0.45)";
-        ctx.shadowBlur = 8;
-        ctx.shadowOffsetY = 2;
-
-        const body = ctx.createLinearGradient(
-            0, y, 0, y + hgt
-        );
-
-        body.addColorStop(0, "#33373d");
-        body.addColorStop(1, "#202327");
-
-        ctx.fillStyle = body;
-
-        ctx.beginPath();
-        ctx.moveTo(x + r, y);
-        ctx.arcTo(x + w, y, x + w, y + hgt, r);
-        ctx.arcTo(x + w, y + hgt, x, y + hgt, r);
-        ctx.arcTo(x, y + hgt, x, y, r);
-        ctx.arcTo(x, y, x + w, y, r);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.shadowColor = "transparent";
-        ctx.shadowBlur = 0;
-        ctx.shadowOffsetY = 0;
-
-        // Matching inner highlight.
-        const hl = ctx.createLinearGradient(
-            0, y, 0, y + hgt
-        );
-
-        hl.addColorStop(0, "rgba(255,255,255,0.18)");
-        hl.addColorStop(0.45, "rgba(255,255,255,0.04)");
-        hl.addColorStop(1, "rgba(255,255,255,0)");
-
-        ctx.strokeStyle = hl;
-        ctx.lineWidth = 1;
-
-        ctx.beginPath();
-        ctx.moveTo(x + r, y + 0.5);
-        ctx.arcTo(
-            x + w - 0.5,
-            y + 0.5,
-            x + w - 0.5,
-            y + hgt - 0.5,
-            r - 0.5
-        );
-        ctx.arcTo(
-            x + w - 0.5,
-            y + hgt - 0.5,
-            x + 0.5,
-            y + hgt - 0.5,
-            r - 0.5
-        );
-        ctx.arcTo(
-            x + 0.5,
-            y + hgt - 0.5,
-            x + 0.5,
-            y + 0.5,
-            r - 0.5
-        );
-        ctx.arcTo(
-            x + 0.5,
-            y + 0.5,
-            x + w - 0.5,
-            y + 0.5,
-            r - 0.5
-        );
-        ctx.closePath();
-        ctx.stroke();
-    }
 
     // Clock icon.
     const iconCx = x + 22;
@@ -3049,32 +2947,9 @@ if (e.key === 'p' || e.key === 'P') {
     if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
 
-        const interactButtonIds = [
-            'taxiBtn',
-            'blackMarketBtn',
-            'restaurantBtn',
-            'truckBtn',
-            'repairGarageBtn',
-            'enterDealerBtn',
-            'exitDealerBtn',
-            'enterHomeBtn',
-            'leaveHomeBtn',
-            'sleepBtn',
-            'exitHomeBtn'
-        ];
-
-        for (const id of interactButtonIds) {
-            const button = CanvasUI.get(id);
-
-            if (
-                button &&
-                button.style.display !== 'none' &&
-                button.offsetParent !== null
-            ) {
-                button.click();
-                break;
-            }
-        }
+        // Runs exactly what the INTERACT button currently shows
+        // (LEAVE HOME is a Special Action and is not part of F).
+        CanvasUI.triggerInteract();
 
         return;
     }
