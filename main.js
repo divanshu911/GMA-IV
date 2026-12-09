@@ -3557,6 +3557,8 @@ ctx.globalAlpha = 1;
         ctx.globalAlpha =
             mapProgress;
 
+        // Nearest-neighbour for the world map only (sharper on large displays).
+        ctx.imageSmoothingEnabled = false;
         ctx.drawImage(
             mapImage,
             fullX,
@@ -3564,6 +3566,7 @@ ctx.globalAlpha = 1;
             fullW,
             fullH
         );
+        ctx.imageSmoothingEnabled = true;
 
         ctx.strokeStyle =
             "rgba(255, 255, 255, 0.4)";
@@ -3872,8 +3875,13 @@ ctx.translate(
       let dH = dealershipMapHeight || 600;
       drawDealershipFloor(ctx, dW, dH);
   } else {
-      if (mapImage.complete && mapWidth > 0) ctx.drawImage(mapImage, 0, 0, mapWidth, mapHeight);
-      else { ctx.fillStyle = "#e0deca"; ctx.fillRect(player.x - 400, player.y - 400, 800, 800); }
+      if (mapImage.complete && mapWidth > 0) {
+          // Nearest-neighbour for the world map only (sharper on large displays).
+          // Other draws keep the global imageSmoothingEnabled = true from drawGame().
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(mapImage, 0, 0, mapWidth, mapHeight);
+          ctx.imageSmoothingEnabled = true;
+      } else { ctx.fillStyle = "#e0deca"; ctx.fillRect(player.x - 400, player.y - 400, 800, 800); }
   }
     
   // River flow animation + water effects. Drawn with the map (before shadows,
@@ -4164,7 +4172,9 @@ const minimapWorldToCacheY = worldY =>
         window.minimapFallbackLogged = true;
     }
 
+    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(mapImage, 0, 0, mapWidth, mapHeight);
+    ctx.imageSmoothingEnabled = true;
 } else {
       ctx.fillStyle = "#e0deca"; 
       ctx.fillRect(player.x - 400, player.y - 400, 800, 800); 
