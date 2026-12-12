@@ -1641,6 +1641,14 @@ generateLocationBoards();
     initSpawns();
     }
 
+    // A saved (or default) player position inside a wall would trap the
+    // player on load. Valid positions are left exactly as they are.
+    if (typeof player !== 'undefined' && !playerCar && !isInsideHouse && !isInsideDealership) {
+        const startSpot = sbFindSafePlayerPosition(player.x, player.y);
+        player.x = startSpot.x;
+        player.y = startSpot.y;
+    }
+
     // Startup flow (important.js): collision data, navigation grid, building
     // lights and initial spawns are all in place.
     if (typeof startupMarkReady === 'function') startupMarkReady('collision');
@@ -2130,11 +2138,15 @@ car.isParked = true;
 
                 let sideAngle = car.angle - Math.PI / 2;
 
-                player.x =
-                  car.x + Math.cos(sideAngle) * 35;
-
-                player.y =
-                  car.y + Math.sin(sideAngle) * 35;
+                // Intended spot is 35px ahead of the car; keep it if walkable,
+                // otherwise the nearest safe spot (never inside a wall).
+                const ejectSpot = sbFindSafePlayerPosition(
+                  car.x + Math.cos(sideAngle) * 35,
+                  car.y + Math.sin(sideAngle) * 35,
+                  { anchorX: car.x, anchorY: car.y }
+                );
+                player.x = ejectSpot.x;
+                player.y = ejectSpot.y;
 
                 playerCar = null;
 
@@ -2509,8 +2521,13 @@ if (!isInsideHouse && angryDrivers.length > 0) {
                     playerCar.stopSiren();
                 }
                 let sideAngle = playerCar.angle - Math.PI;
-                player.x = playerCar.x + Math.cos(sideAngle) * 35; 
-                player.y = playerCar.y + Math.sin(sideAngle) * 35;
+                const beatenSpot = sbFindSafePlayerPosition(
+                    playerCar.x + Math.cos(sideAngle) * 35,
+                    playerCar.y + Math.sin(sideAngle) * 35,
+                    { anchorX: playerCar.x, anchorY: playerCar.y }
+                );
+                player.x = beatenSpot.x;
+                player.y = beatenSpot.y;
 
                 if (caughtDriver.targetCar && playerCar.id === caughtDriver.targetCar.id) {
                     caughtDriver.targetCar.speed = caughtDriver.targetCar.baseSpeed * 1.5; 

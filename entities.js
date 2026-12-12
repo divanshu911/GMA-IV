@@ -421,6 +421,8 @@ this.punchCooldown = 0;
       if (this.punchCooldown < 0) this.punchCooldown = 0;
     }
     this.speed = 0;
+    // Trapped inside a wall: walk out to the nearest safe spot (important.js).
+    if (isMoving && sbRecoverPlayerFromWall(this, dt)) return;
     const hasMoveAngle = typeof moveAngle === 'number';
     if (isMoving) {
       if (!hasMoveAngle) this.angle = targetAngle;
@@ -1217,8 +1219,12 @@ if (this.isTaxiWaiting) {
                 player.x = ejectX;
                 player.y = ejectY;
             } else {
-                player.x = car.x + 30;
-                player.y = car.y;
+                // Was an unchecked car.x + 30 (could land inside a wall).
+                const safeSpot = sbFindSafePlayerPosition(ejectX, ejectY, {
+                    anchorX: car.x, anchorY: car.y
+                });
+                player.x = safeSpot.x;
+                player.y = safeSpot.y;
             }
 
             player.angle = car.angle;

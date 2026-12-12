@@ -2152,6 +2152,159 @@ function isWalkableColor(nextX, nextY, entitySize = 24) {
     return true;
 }
 
+// ============================================================
+// SAFE PLAYER PLACEMENT + TRAP RECOVERY
+// isWalkableColor() rejects every step that does not land on a walkable
+// pixel, so a player who is put (or pushed) a few pixels inside a building
+// can never walk out. These two functions fix that without touching the
+// collision map or the normal movement rules.
+// Coordinates are player coordinates (top-left, same as player.x/player.y).
+// ============================================================
+
+// True once the collision data that isWalkableColor() reads has loaded.
+// (Before that isWalkableColor() answers false everywhere.)
+function sbWalkDataReady() {
+    if (typeof isInsideHouse !== 'undefined' && isInsideHouse) {
+        return !!(houseCollisionData && houseMapWidth > 0);
+    }
+    return !!(collisionData && mapWidth > 0);
+}
+
+// Returns {x, y, moved, found, method}.
+//  - A walkable (x, y) is returned UNCHANGED.
+//  - Otherwise the nearest spot is returned that has room around it (a
+//    3 px margin) and belongs to a large connected area (not a sealed
+//    courtyard). opts.anchorX/anchorY (e.g. the car) prefer spots with a
+//    straight walkable line back to the anchor, so the player is not put
+//    on the far side of a wall. opts.maxRadius limits the search (default
+//    200 px). If nothing is found, getNearbyRoadPosition() is used unless
+//    opts.noFallback is set; if that is unavailable too, found is false and
+//    the original position is returned.
+function sbFindSafePlayerPosition(x, y, opts) {
+    opts = opts || {};
+    const size = (typeof player !== 'undefined' && player && player.size) || 20;
+    const out = { x: x, y: y, moved: false, found: true, method: 'unchanged' };
+
+    if (!sbWalkDataReady()) return out;              // cannot judge yet: leave as is
+    if (isWalkableColor(x, y, size)) return out;     // valid intended position
+
+    const maxRadius = opts.maxRadius || 200;
+    const hasAnchor = typeof opts.anchorX === 'number' && typeof opts.anchorY === 'number';
+    const REGION_CELLS = 6000;                       // 6000 cells * 2px * 2px = 24,000 px^2
+    const goodCells = new Set(), badCells = new Set();
+    const cellKey = (gx, gy) => gx * 20000 + gy;
+
+    // Flood fill (2 px grid) from a walkable spot: true if the area is large.
+    function inLargeRegion(px, py) {
+        const sx = Math.floor(px / 2), sy = Math.floor(py / 2);
+        const k0 = cellKey(sx, sy);
+        if (goodCells.has(k0)) return true;
+        if (badCells.has(k0)) return false;
+        if (!isWalkableColor(sx * 2, sy * 2, size)) return false;
+        const seen = new Set([k0]), stack = [[sx, sy]];
+        while (stack.length > 0 && seen.size < REGION_CELLS) {
+            const c = stack.pop();
+            for (let d = 0; d < 4; d++) {
+                const nx = c[0] + (d === 0 ? 1 : d === 1 ? -1 : 0);
+                const ny = c[1] + (d === 2 ? 1 : d === 3 ? -1 : 0);
+                const k = cellKey(nx, ny);
+                if (seen.has(k)) continue;
+                if (!isWalkableColor(nx * 2, ny * 2, size)) continue;
+                seen.add(k);
+                stack.push([nx, ny]);
+            }
+        }
+        const big = seen.size >= REGION_CELLS;
+        const target = big ? goodCells : badCells;
+        seen.forEach(k => target.add(k));
+        return big;
+    }
+
+    function lineOpen(px, py) {
+        const dx = px - opts.anchorX, dy = py - opts.anchorY;
+        const dist = Math.hypot(dx, dy);
+        for (let t = dist; t > 12; t -= 2) {         // the anchor itself may sit just off-road
+            const f = t / dist;
+            if (!isWalkableColor(opts.anchorX + dx * f, opts.anchorY + dy * f, size)) return false;
+        }
+        return true;
+    }
+
+    function isSafeSpot(px, py, margin, useAnchor) {
+        if (!isWalkableColor(px, py, size)) return false;
+        if (margin > 0) {
+            for (let k = 0; k < 8; k++) {
+                const a = k * Math.PI / 4;
+                if (!isWalkableColor(px + Math.cos(a) * margin, py + Math.sin(a) * margin, size)) return false;
+            }
+        }
+        if (useAnchor && !lineOpen(px, py)) return false;
+        return inLargeRegion(px, py);
+    }
+
+    const passes = hasAnchor ? [[3, true], [3, false], [0, false]] : [[3, false], [0, false]];
+    for (let p = 0; p < passes.length; p++) {
+        const margin = passes[p][0], useAnchor = passes[p][1];
+        let best = null;
+        for (let r = 1; r <= maxRadius; r++) {
+            // perimeter of the square ring of radius r
+            for (let i = -r; i <= r; i++) {
+                const ring = [[x + i, y - r], [x + i, y + r]];
+                if (i > -r && i < r) { ring.push([x - r, y + i]); ring.push([x + r, y + i]); }
+                for (let q = 0; q < ring.length; q++) {
+                    const cx = ring[q][0], cy = ring[q][1];
+                    const d = Math.hypot(cx - x, cy - y);
+                    if (best && d >= best.d) continue;
+                    if (isSafeSpot(cx, cy, margin, useAnchor)) best = { x: cx, y: cy, d: d };
+                }
+            }
+            if (best && best.d <= r + 1) break;      // nothing nearer can exist in later rings
+        }
+        if (best) {
+            out.x = best.x; out.y = best.y; out.moved = true;
+            out.method = 'nearest-safe' + (margin === 0 ? '-tight' : '') + (useAnchor ? '-anchored' : '');
+            return out;
+        }
+    }
+
+    if (!opts.noFallback && typeof getNearbyRoadPosition === 'function') {
+        const road = getNearbyRoadPosition(x, y);
+        out.x = road.x; out.y = road.y; out.moved = true; out.method = 'road-fallback';
+        return out;
+    }
+    out.found = false; out.method = 'none';
+    return out;
+}
+
+// Called from Player.update while the player is pressing a direction.
+// If the player's own position is inside a wall, walk them to the nearest
+// safe spot at normal walking speed instead of ignoring the input.
+// Returns true when it moved the player (the caller skips normal movement).
+// Does nothing for a player on walkable ground, so normal play is unchanged.
+function sbRecoverPlayerFromWall(p, dt) {
+    if (!sbWalkDataReady()) return false;
+    const size = p.size || 20;
+    if (isWalkableColor(p.x, p.y, size)) { p.sbRecoverTarget = null; return false; }
+
+    if (!p.sbRecoverTarget) {
+        const safe = sbFindSafePlayerPosition(p.x, p.y, { maxRadius: 240, noFallback: true });
+        if (!safe.moved) return false;               // no safe spot in range: change nothing
+        p.sbRecoverTarget = { x: safe.x, y: safe.y };
+    }
+    const t = p.sbRecoverTarget;
+    const dx = t.x - p.x, dy = t.y - p.y, dist = Math.hypot(dx, dy);
+    const step = (p.maxSpeed || 3) * dt;
+    if (dist <= step) {
+        p.x = t.x; p.y = t.y; p.sbRecoverTarget = null;
+    } else {
+        p.x += dx / dist * step; p.y += dy / dist * step;
+    }
+    p.angle = Math.atan2(dy, dx) + Math.PI / 2;
+    p.speed = p.maxSpeed || 3;
+    p.walkTimer += p.speed * dt * 0.12;
+    return true;
+}
+
 // --- ROAD DETECTION CONTROLLERS ---
 function isRoadColor(x, y) {
     if (!collisionData || mapWidth === 0) return false;
@@ -2990,8 +3143,9 @@ if (e.key === 'p' || e.key === 'P') {
 });
 
 window.addEventListener('keyup', e => {
-    if (!gameActive) return;
-
+    // Releases must always be processed, even while gameActive is false
+    // (full map, phone, controls modal...). Skipping them left the key
+    // "held" and the player walked by themselves when the menu closed.
     const mappedKey = keyboardKeyMap[e.key];
 
     if (mappedKey) {
@@ -3001,11 +3155,24 @@ window.addEventListener('keyup', e => {
 });
 
 // Prevent stuck movement if browser loses focus
-window.addEventListener('blur', () => {
+// Drop every held movement input (keys + joystick). Used whenever the page
+// can no longer deliver the matching release events.
+function clearActiveMoves() {
     activeMoves.ArrowUp = false;
     activeMoves.ArrowDown = false;
     activeMoves.ArrowLeft = false;
     activeMoves.ArrowRight = false;
+    if (typeof joystickActive !== 'undefined' && joystickActive) {
+        joystickActive = false;
+        joystickTouchId = null;
+        joystickInputX = 0;
+        joystickInputY = 0;
+        if (joystickBase) joystickBase.style.display = 'none';
+    }
+}
+window.addEventListener('blur', clearActiveMoves);
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearActiveMoves();
 });       
 
 canvas.addEventListener('pointerdown', (e) => {
