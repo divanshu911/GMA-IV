@@ -2176,10 +2176,19 @@ car.isParked = true;
     }
   }
 
+      // player.x/y is the TOP-LEFT of the on-foot body (sprite, camera and
+      // isWalkableColor all use x + size/2), while cars and NPCs use x/y as their
+      // CENTRE. Measure overlap from the player's body centre when on foot. In a
+      // vehicle or as a passenger player.x/y already is the vehicle's centre.
+      const playerBodyOffset =
+        (!playerCar && !player.ispassenger && !player.isArrestPassenger)
+          ? (player.size || 20) * 0.5
+          : 0;
+
       if (!isInsideHouse && !isInsideDealership) {
           cars.forEach(car => {
             if (playerCar && car.id === playerCar.id) return; 
-            let dx = player.x - car.x, dy = player.y - car.y, dist = Math.sqrt(dx * dx + dy * dy);
+            let dx = player.x + playerBodyOffset - car.x, dy = player.y + playerBodyOffset - car.y, dist = Math.sqrt(dx * dx + dy * dy);
 
             let carRadius = Math.max(car.width || 16, car.length || 28) * 0.5;
             let minDist = carRadius + (player.size || 20) * 0.5;
@@ -2249,7 +2258,7 @@ nearbyPlayerEntities.forEach(entry => {
     if (entry.type !== "npc") return;
 
     const npc = entry.entity;
-    let dx = npc.x - player.x, dy = npc.y - player.y, dist = Math.sqrt(dx * dx + dy * dy);   
+    let dx = npc.x - (player.x + playerBodyOffset), dy = npc.y - (player.y + playerBodyOffset), dist = Math.sqrt(dx * dx + dy * dy);   
           if (dist < 22) {
             if (dist === 0) { dx = 1; dy = 0; dist = 1; }
             let overlap = 22 - dist, nx = dx / dist, ny = dy / dist;
