@@ -2305,6 +2305,224 @@ function sbRecoverPlayerFromWall(p, dt) {
     return true;
 }
 
+// ============================================================
+// PLAYER-ONLY ON-FOOT COLLISION
+//  1. Collision footprint: a small ring around the player's centre point.
+//  2. Sub-stepping: a walking step is split into <= 1 px increments.
+//  3. Wall sliding: when the original axis-by-axis move is blocked, the
+//     move is projected onto the wall's tangent. The wall normal is
+//     estimated from the collision map around the player.
+// Only Player.update uses this. isWalkableColor() and the collision map are
+// untouched (NPCs, cars and every other system behave exactly as before).
+// The player's centre point must still be walkable, exactly like the
+// original rule; the footprint only adds restrictions around it.
+// ============================================================
+const SB_FOOT_RADIUS = 2;            // logical px; ring of 8 samples around the centre point
+const SB_FOOT_TOLERANCE = 1;         // solid ring samples allowed to touch a wall (pixel-staircase edges)
+const SB_FOOT_SUBSTEP = 1.0;         // max logical px per collision check (<= 1 so 1 px wall lines cannot be skipped)
+const SB_FOOT_MAX_SUBSTEPS = 16;     // safety cap (dt is already capped at 4 = 12 px)
+const SB_SLIDE_PROBE_RADIUS = 6;     // ring used to estimate the wall normal
+const SB_SLIDE_MIN_TANGENT = 0.17;   // < ~10 deg from head-on: stop instead of sliding
+const SB_SLIDE_BIAS_TRIES = 4;       // pure tangent, then nudged away from the wall
+const SB_SLIDE_BIAS_STEP = 0.35;     // outward share per try (0, 0.35, 0.7, 1.05 of the slide length)
+const SB_SLIDE_MIN_PROGRESS = 0.01;  // a slide step must advance along the intended direction (no oscillation)
+
+const SB_FOOT_DX = new Float32Array(8);
+const SB_FOOT_DY = new Float32Array(8);
+const SB_PROBE_DX = new Float32Array(16);
+const SB_PROBE_DY = new Float32Array(16);
+(function () {
+    for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4;
+        SB_FOOT_DX[i] = Math.cos(a) * SB_FOOT_RADIUS;
+        SB_FOOT_DY[i] = Math.sin(a) * SB_FOOT_RADIUS;
+    }
+    for (let i = 0; i < 16; i++) {
+        const a = i * Math.PI / 8;
+        SB_PROBE_DX[i] = Math.cos(a) * SB_SLIDE_PROBE_RADIUS;
+        SB_PROBE_DY[i] = Math.sin(a) * SB_SLIDE_PROBE_RADIUS;
+    }
+})();
+
+// Scratch state (no per-frame allocation).
+let sbFootRadiusOn = true;           // footprint is skipped indoors (house map not verified)
+let sbSlideNX = 0, sbSlideNY = 0;    // wall normal (points away from the wall)
+let sbPxSize = 20;                   // entity size of the current move
+const SB_PX_WIN = 64;                // per-move pixel cache window (covers the whole move + probes)
+const sbPxStamp = new Uint32Array(SB_PX_WIN * SB_PX_WIN);
+const sbPxVal = new Uint8Array(SB_PX_WIN * SB_PX_WIN);
+let sbPxGen = 0, sbPxX0 = 0, sbPxY0 = 0;
+
+// Blocked map pixel (integer coords), cached for the duration of one move.
+// Outdoors this reads the terrain only (same classification as
+// isWalkableColor); the centre-point rule still goes through
+// isWalkableColor, so roadblocks keep blocking the player's centre.
+function sbPxBlocked(ix, iy) {
+    const lx = ix - sbPxX0, ly = iy - sbPxY0;
+    const cached = lx >= 0 && ly >= 0 && lx < SB_PX_WIN && ly < SB_PX_WIN;
+    const k = ly * SB_PX_WIN + lx;
+    if (cached && sbPxStamp[k] === sbPxGen) return sbPxVal[k] === 1;
+    let blocked;
+    if (sbFootRadiusOn) {
+        if (!collisionData || mapWidth === 0 || ix < 0 || iy < 0 || ix >= mapWidth || iy >= mapHeight) {
+            blocked = true;
+        } else {
+            const idx = (iy * mapWidth + ix) * 4;
+            const t = getTerrainType(collisionData[idx], collisionData[idx + 1], collisionData[idx + 2]);
+            blocked = !(t === "ROAD" || t === "GRASS" || t === "TRANSITION");
+        }
+    } else {
+        blocked = !isWalkableColor(ix - sbPxSize / 2, iy - sbPxSize / 2, sbPxSize);
+    }
+    if (cached) { sbPxStamp[k] = sbPxGen; sbPxVal[k] = blocked ? 1 : 0; }
+    return blocked;
+}
+
+// A blocked pixel is "solid" if some 3x3 block of blocked pixels contains it.
+// 1-2 px spurs/teeth on a wall edge (which repairCollisionSpecks cannot
+// remove, they touch the wall) fail this, so the footprint glides over them
+// like the old centre point did. Centred window first: most wall pixels exit
+// after 9 reads.
+function sbPlayerSolidAt(ix, iy) {
+    for (let cy = 0, oy = 0; cy < 3; cy++, oy = (cy === 1 ? -1 : 1)) {
+        for (let cx = 0, ox = 0; cx < 3; cx++, ox = (cx === 1 ? -1 : 1)) {
+            let full = true;
+            for (let j = -1; j <= 1 && full; j++) {
+                for (let i = -1; i <= 1; i++) {
+                    if (!sbPxBlocked(ix + ox + i, iy + oy + j)) { full = false; break; }
+                }
+            }
+            if (full) return true;
+        }
+    }
+    return false;
+}
+
+// Number of solid footprint samples at player position (x, y). Stops
+// counting once it exceeds `limit` (the caller only needs "within limit?").
+function sbPlayerFootCount(x, y, size, limit) {
+    if (!sbFootRadiusOn) return 0;
+    const half = size / 2;
+    let n = 0;
+    for (let i = 0; i < 8; i++) {
+        const ix = Math.floor(x + half + SB_FOOT_DX[i]);
+        const iy = Math.floor(y + half + SB_FOOT_DY[i]);
+        if (sbPxBlocked(ix, iy) && sbPlayerSolidAt(ix, iy)) {
+            if (++n > limit) return n;
+        }
+    }
+    return n;
+}
+
+// Returns the solid-sample count at (x, y) if the player may stand there, or
+// -1 if not. The centre point must be walkable (original rule). The
+// footprint may touch at most SB_FOOT_TOLERANCE solid samples, unless the
+// player already overlaps a wall (spawn, car push, legacy position): then a
+// move is allowed as long as it does not make the overlap worse, so the
+// player can always walk back out.
+function sbPlayerStand(x, y, size, cur) {
+    if (!isWalkableColor(x, y, size)) return -1;
+    const limit = cur > SB_FOOT_TOLERANCE ? cur : SB_FOOT_TOLERANCE;
+    const n = sbPlayerFootCount(x, y, size, limit);
+    return n <= limit ? n : -1;
+}
+
+// Wall normal at (x, y) from the blocked pixels on a ring around it.
+// Sets sbSlideNX/NY (unit, pointing away from the wall). False if no wall
+// is nearby or the blocked samples cancel out (corridor / dead end).
+function sbPlayerWallNormal(x, y, size) {
+    const half = size / 2;
+    let bx = 0, by = 0, cnt = 0;
+    for (let i = 0; i < 16; i++) {
+        if (sbPxBlocked(Math.floor(x + half + SB_PROBE_DX[i]), Math.floor(y + half + SB_PROBE_DY[i]))) {
+            bx += SB_PROBE_DX[i]; by += SB_PROBE_DY[i]; cnt++;
+        }
+    }
+    if (cnt === 0) return false;
+    const len = Math.hypot(bx, by);
+    if (len < 0.5) return false;
+    sbSlideNX = -bx / len; sbSlideNY = -by / len;
+    return true;
+}
+
+// Moves the player by (dx, dy) in collision-checked sub-steps.
+// Called by Player.update with the same dx/dy the old code used, so open
+// ground movement is identical; only blocked moves behave differently.
+function sbMovePlayerOnFoot(p, dx, dy) {
+    const dist = Math.hypot(dx, dy);
+    if (!(dist > 0)) return;
+    const size = p.size;
+    sbFootRadiusOn = !(typeof isInsideHouse !== 'undefined' && isInsideHouse);
+    sbPxSize = size;
+    sbPxGen++;
+    sbPxX0 = Math.floor(p.x + size / 2) - SB_PX_WIN / 2;
+    sbPxY0 = Math.floor(p.y + size / 2) - SB_PX_WIN / 2;
+    let steps = Math.ceil(dist / SB_FOOT_SUBSTEP);
+    if (steps > SB_FOOT_MAX_SUBSTEPS) steps = SB_FOOT_MAX_SUBSTEPS;
+    const sx = dx / steps, sy = dy / steps;
+    const sl2 = sx * sx + sy * sy;
+    let cur = sbPlayerFootCount(p.x, p.y, size, 8);
+
+    for (let i = 0; i < steps; i++) {
+        // A) original rule, per sub-step: x first, then y at the new x.
+        let ax = 0, ay = 0, aCur = cur;
+        let n = sbPlayerStand(p.x + sx, p.y, size, aCur);
+        if (n >= 0) { ax = sx; aCur = n; }
+        n = sbPlayerStand(p.x + ax, p.y + sy, size, aCur);
+        if (n >= 0) { ay = sy; aCur = n; }
+
+        if (ax === sx && ay === sy) {                 // free move (open ground)
+            p.x += ax; p.y += ay; cur = aCur; continue;
+        }
+
+        // B) blocked: try sliding along the wall's tangent. Candidates, in
+        //    order: the pure tangent, then the tangent nudged away from the
+        //    wall (steps past 1 px notches / dithered edges), then the axis
+        //    parts of the pure tangent. Every candidate must advance along
+        //    the intended direction, so the position along it only ever
+        //    increases: the player can slide or stop, never oscillate.
+        let tx = 0, ty = 0, tCur = cur, bestSlide = false;
+        if (sbPlayerWallNormal(p.x, p.y, size)) {
+            const dot = sx * sbSlideNX + sy * sbSlideNY;
+            if (dot < 0) {
+                const px = sx - dot * sbSlideNX, py = sy - dot * sbSlideNY;
+                const plen2 = px * px + py * py;
+                if (plen2 >= SB_SLIDE_MIN_TANGENT * SB_SLIDE_MIN_TANGENT * sl2) {
+                    const plen = Math.sqrt(plen2);
+                    for (let b = 0; b < SB_SLIDE_BIAS_TRIES && !bestSlide; b++) {
+                        const bias = b * SB_SLIDE_BIAS_STEP;
+                        const k = 1 / Math.sqrt(1 + bias * bias);     // keep the step length
+                        const cx2 = (px + bias * plen * sbSlideNX) * k;
+                        const cy2 = (py + bias * plen * sbSlideNY) * k;
+                        if (cx2 * sx + cy2 * sy < SB_SLIDE_MIN_PROGRESS * sl2) continue;
+                        n = sbPlayerStand(p.x + cx2, p.y + cy2, size, cur);
+                        if (n >= 0) { tx = cx2; ty = cy2; tCur = n; bestSlide = true; }
+                    }
+                    if (!bestSlide) {                       // axis parts of the pure tangent
+                        let qx = 0, qy = 0, qCur = cur;
+                        n = sbPlayerStand(p.x + px, p.y, size, qCur);
+                        if (n >= 0) { qx = px; qCur = n; }
+                        n = sbPlayerStand(p.x + qx, p.y + py, size, qCur);
+                        if (n >= 0) { qy = py; qCur = n; }
+                        if ((qx !== 0 || qy !== 0) && qx * sx + qy * sy >= SB_SLIDE_MIN_PROGRESS * sl2) {
+                            tx = qx; ty = qy; tCur = qCur; bestSlide = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Keep the original axis result unless the slide makes more progress
+        // toward the intended direction (ties keep the original behaviour).
+        const axisMoved = (ax !== 0 || ay !== 0);
+        if (bestSlide && (!axisMoved || (tx * sx + ty * sy) > (ax * sx + ay * sy) + 1e-6)) {
+            p.x += tx; p.y += ty; cur = tCur;
+        } else {
+            p.x += ax; p.y += ay; cur = aCur;
+        }
+    }
+}
+
 // --- ROAD DETECTION CONTROLLERS ---
 function isRoadColor(x, y) {
     if (!collisionData || mapWidth === 0) return false;

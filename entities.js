@@ -442,8 +442,8 @@ this.punchCooldown = 0;
     let nextX = this.x + Math.cos(travelAngle - Math.PI / 2) * (this.speed * dt);
     let nextY = this.y + Math.sin(travelAngle - Math.PI / 2) * (this.speed * dt);
 
-    if (isWalkableColor(nextX, this.y, this.size)) this.x = nextX;
-    if (isWalkableColor(this.x, nextY, this.size)) this.y = nextY;
+    // Sub-stepped, footprint-checked, wall-sliding move (important.js).
+    sbMovePlayerOnFoot(this, nextX - this.x, nextY - this.y);
   }
 
   draw(ctx, cameraAngle) {
