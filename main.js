@@ -1,4 +1,4 @@
-console.log("streetbound-main18-title-screen-loading-flow");
+console.log("streetbound-main18-title-screen-loading-flow-collisionmap-new");
 // --- 1. AUDIO & STATE ---
 let lastMoneyCounterValue = null;
 let moneyCounterFlashColor = "#2ecc71";
@@ -1657,7 +1657,7 @@ collisionMapImage.addEventListener('error', () => {
     if (typeof startupMarkFailed === 'function') startupMarkFailed('collision');
 });
 
-collisionMapImage.src = "https://raw.githubusercontent.com/divanshu911/My-game-assets/refs/heads/main/CollisionMap2.png";
+collisionMapImage.src = "https://raw.githubusercontent.com/divanshu911/My-game-assets/refs/heads/main/CollisionMap2_new.png";
 
 let camera = {
     angle: 0,
