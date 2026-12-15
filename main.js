@@ -4537,9 +4537,19 @@ if (restaurantBtn) {
 
 // gameplay.js owns player-car persistence and spawning. Keep the game-loop
 // startup here without duplicating that dealership state.
-window.addEventListener('load', () => {
+// Start the loop on DOMContentLoaded (scripts ready) — NOT window "load".
+// window "load" waits for map/collision/images and left the player on a black
+// screen until every asset finished. Title / loading screens own the first
+// frames via drawStartupFlow / updateStartupFlow; assets keep loading in the
+// background and report through startupMarkReady().
+function streetboundStartGameLoop() {
     requestAnimationFrame(gameLoop);
-});
+}
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", streetboundStartGameLoop);
+} else {
+    streetboundStartGameLoop();
+}
                                                                                                                                                  
 
 

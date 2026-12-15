@@ -1539,18 +1539,24 @@ function startupPreloadMusic() {
 }
 
 // Runs as soon as the HTML has been parsed and every script has executed.
-document.addEventListener("DOMContentLoaded", startupPreloadMusic);
-
-// Existing title card, started once when the page has loaded (the game loop
-// that advances it starts on the same event).
-window.addEventListener("load", () => {
+// Intentionally DOMContentLoaded (not window "load"): title card / title screen
+// must appear on the first JS ticks and must NOT wait for map/sprites/sounds.
+function startupBeginTitleFlow() {
+    startupPreloadMusic();
     if (startup.stage !== "card") return;
+    // storyline.js is loaded before this listener fires, so the title card is available.
     if (typeof showPostMontageTitleCard === "function") {
         showPostMontageTitleCard(() => { startup.stage = "title"; });
     } else {
         startup.stage = "title";
     }
-});
+}
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", startupBeginTitleFlow);
+} else {
+    // Scripts already finished parsing (e.g. deferred/late inject): run immediately.
+    startupBeginTitleFlow();
+}
 
 // ---------------------------------------------------------------- menu layout / input
 
