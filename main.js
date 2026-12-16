@@ -2596,10 +2596,14 @@ if (!isInsideHouse && angryDrivers.length > 0) {
     
   // --- 0. CALCULATE PLAYER INPUT & MOVING STATE FIRST ---
   let inputX = 0, inputY = 0, isMoving = false;
+  // Slow stage (40%): mobile = joystick pushed < 50% of throw, desktop = Shift held.
+  // Same SB_SLOW_FACTOR for both (important.js).
+  let sbSlowStage = false;
       if (player.isBeingArrested) { isMoving = false;                                  }
   if (typeof joystickActive !== 'undefined' && joystickActive) {
     if (Math.sqrt(joystickInputX * joystickInputX + joystickInputY * joystickInputY) > 0.15) { 
        inputX = joystickInputX; inputY = joystickInputY; isMoving = true; 
+       sbSlowStage = joystickSlow;
     }
   } else if (typeof activeMoves !== 'undefined') {
     if (activeMoves.ArrowUp)    inputY = -1;
@@ -2607,6 +2611,7 @@ if (!isInsideHouse && angryDrivers.length > 0) {
     if (activeMoves.ArrowLeft)  inputX = -1;
     if (activeMoves.ArrowRight) inputX = 1;
     if (inputX !== 0 || inputY !== 0) isMoving = true;
+    sbSlowStage = sbShiftHeld;
   }
     
   // 1. Update global particles and tyre marks
@@ -3118,7 +3123,7 @@ camera.moveTimer = 0;
 
       // Steering / throttle / reverse for the active control mode
       // (screen-relative or object-relative). See sbApplyDriveInput.
-      sbApplyDriveInput(playerCar, dt, inputX, inputY, worldMoveAngle, hFactor);
+      sbApplyDriveInput(playerCar, dt, inputX, inputY, worldMoveAngle, hFactor, sbSlowStage);
 
 // Police bullet tire puncture.
 // A punctured tire greatly reduces the car's maximum speed,
@@ -3132,6 +3137,15 @@ const maxPlayerCarSpeed =
 
 if (playerCar.speed > maxPlayerCarSpeed) {
     playerCar.speed = maxPlayerCarSpeed;
+}
+// Gentle throttle: no acceleration beyond the gentle ceiling. If the car is
+// already faster (e.g. you released full throttle) it eases down to it
+// instead of being snapped. Full throttle path above is untouched.
+if (sbSlowStage && SB_GENTLE_SPEED_CAP < 1) {
+    const gentleCap = maxPlayerCarSpeed * SB_GENTLE_SPEED_CAP;
+    if (playerCar.speed > gentleCap) {
+        playerCar.speed = Math.max(gentleCap, playerCar.speed * Math.pow(0.96, dt));
+    }
 }
 if (playerCar.health <= 0) {
     playerCar.speed = 0;
@@ -3225,7 +3239,7 @@ camera.lastAngle = targetAngle;
       const footMotion = sbResolveFootMotion(inputX, inputY, dt, player.angle, targetAngle);
       footMoving = footMotion.moving;
       footMoveAngle = footMotion.moveAngle;
-      footSpeedScale = footMotion.speedScale;
+      footSpeedScale = footMotion.speedScale * (sbSlowStage ? SB_SLOW_FACTOR : 1);
       targetAngle = footMotion.faceAngle;
       player.angle = footMotion.faceAngle;   // facing (turning / preserved while reversing)
     } else {

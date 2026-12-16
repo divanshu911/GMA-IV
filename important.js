@@ -2794,6 +2794,25 @@ const keyboardKeyMap = {
     ArrowRight: "ArrowRight"
 };
 
+// >>> SB SPEED STAGES START
+// ============================================================
+// TWO speed stages, identical on every platform (fairness rule):
+//   SLOW = 40%  (mobile: joystick pushed < 50% of throw, desktop: Shift held)
+//   FAST = 100% (mobile: joystick pushed >= 50% of throw, desktop: no Shift)
+// Both platforms read the SAME constant, so slow can never differ.
+// On foot it scales walking speed; driving it scales throttle
+// acceleration (and gentle braking), see sbApplyDriveInput.
+// ============================================================
+const SB_SLOW_FACTOR = 0.4;
+// While gentle throttle is held the car will not be accelerated past this
+// fraction of its normal top speed (lets you crawl in traffic / park).
+// Set to 1 for pure "40% acceleration" with the normal top speed.
+const SB_GENTLE_SPEED_CAP = 0.4;
+// Desktop: Shift = slow stage (walk on foot / gentle throttle in a car).
+// Shift was not bound to anything in main.js / important.js / entities.js.
+let sbShiftHeld = false;
+// <<< SB SPEED STAGES END
+
 // >>> SB CONTROL MODE START
 // ============================================================
 // CONTROL MODE: screen-relative (default) / object-relative
@@ -2910,7 +2929,7 @@ function sbClearFootLatch() { sbFootReverseLatch = false; }
 // `moveDir` (+1 forward / -1 reverse) so travel direction is independent of
 // facing. `speed` stays a magnitude, so every existing "speed > x" check
 // (crash damage, tyre marks, HUD) is untouched.
-function sbApplyDriveInput(car, dt, inputX, inputY, worldMoveAngle, hFactor) {
+function sbApplyDriveInput(car, dt, inputX, inputY, worldMoveAngle, hFactor, gentle) {
     if (car !== sbControlCar) {
         sbControlCar = car;
         car.moveDir = 1;
@@ -2944,11 +2963,15 @@ function sbApplyDriveInput(car, dt, inputX, inputY, worldMoveAngle, hFactor) {
     if (throttle) {
         if (car.moveDir !== wantDir) {
             // Direction change: brake to a stop first, then travel the other way.
-            car.speed *= Math.pow(SB_CAR_BRAKE_BEFORE_FLIP, dt);
+            // gentle = slow stage: brake strength is 40% of the full brake.
+            const brakeFactor = gentle
+                ? 1 - (1 - SB_CAR_BRAKE_BEFORE_FLIP) * SB_SLOW_FACTOR
+                : SB_CAR_BRAKE_BEFORE_FLIP;
+            car.speed *= Math.pow(brakeFactor, dt);
             if (controlMode !== CONTROL_MODE_OBJECT) steerTurn = 0;
             if (car.speed < 0.15) car.moveDir = wantDir;
         } else {
-            car.speed += (0.08 * hFactor) * dt;
+            car.speed += (0.08 * hFactor * (gentle ? SB_SLOW_FACTOR : 1)) * dt;
         }
     } else {
         car.speed *= 0.92;  // existing coasting
@@ -3265,6 +3288,9 @@ function sbHit(r, x, y) {
 // <<< SB CONTROL MODE END
 
 window.addEventListener('keydown', e => {
+    // Shift = slow stage. Re-synced from e.shiftKey on every key event so it
+    // can never stay stuck.
+    sbShiftHeld = e.shiftKey || e.key === 'Shift';
 // Title card / title screen / loading screen: no key reaches the game.
     if (typeof startupFlowKey === 'function' && startupFlowKey(e)) return;
 // City montage: no key reaches the game.
@@ -3429,6 +3455,8 @@ if (e.key === 'p' || e.key === 'P') {
 });
 
 window.addEventListener('keyup', e => {
+    // Instant release: Shift up = back to full speed on the very next frame.
+    sbShiftHeld = (e.key === 'Shift') ? false : e.shiftKey;
     // Releases must always be processed, even while gameActive is false
     // (full map, phone, controls modal...). Skipping them left the key
     // "held" and the player walked by themselves when the menu closed.
@@ -3448,11 +3476,14 @@ function clearActiveMoves() {
     activeMoves.ArrowDown = false;
     activeMoves.ArrowLeft = false;
     activeMoves.ArrowRight = false;
+    sbShiftHeld = false;
     if (typeof joystickActive !== 'undefined' && joystickActive) {
         joystickActive = false;
         joystickTouchId = null;
         joystickInputX = 0;
         joystickInputY = 0;
+        joystickSlow = false;
+        joystickHasDir = false;
         if (joystickBase) joystickBase.style.display = 'none';
     }
 }
@@ -3528,6 +3559,88 @@ const joystickKnob = document.getElementById('joystickKnob');
 let joystickActive = false, joystickStartX = 0, joystickStartY = 0;
 let joystickInputX = 0, joystickInputY = 0, joystickTouchId = null;
 
+// >>> SB JOYSTICK START
+// Floating stick, 2 speed stages only (no continuous analog speed).
+// All numbers are LOGICAL stage px (stage is GAME_WIDTH x GAME_HEIGHT).
+const JOY_THROW = 56;            // full push distance
+const JOY_DEAD = 11;             // dead zone; output is rescaled after it
+const JOY_BASE_R = 60;           // base ring radius (visual)
+const JOY_KNOB_R = 20;           // knob radius (matches CSS 40px)
+const JOY_EDGE_MARGIN = 4;       // base never closer than this to the stage edge
+const JOY_STAGE_SPLIT = 0.5;     // < 50% of throw = SLOW, >= 50% = FAST
+const JOY_STAGE_HYST = 0.03;     // keeps the stage from flickering at the split
+const JOY_MIN_STEP = 1;          // ignore finger movement under 1 px (jitter)
+const JOY_SMOOTH_ZONE = 22;      // just outside the dead zone, direction is smoothed
+const JOY_SMOOTH_ALPHA = 0.35;
+
+// true = slow stage (read by main.js together with sbShiftHeld)
+let joystickSlow = false;
+let joystickHasDir = false;
+let joyDirX = 0, joyDirY = 0;            // smoothed unit direction
+let joyLastX = 0, joyLastY = 0;          // last accepted finger position
+let joyBaseCX = 0, joyBaseCY = 0;        // drawn (clamped) base centre
+
+function sbJoystickDrawKnob(dx, dy) {
+    joystickKnob.style.left = `${JOY_BASE_R - JOY_KNOB_R + dx}px`;
+    joystickKnob.style.top = `${JOY_BASE_R - JOY_KNOB_R + dy}px`;
+}
+
+function sbJoystickReset() {
+    joystickInputX = 0; joystickInputY = 0;
+    joystickSlow = false;
+    joystickHasDir = false;
+}
+
+function sbJoystickUpdate(px, py) {
+    // Ignore sub-pixel jitter: keep the previous output.
+    if (Math.hypot(px - joyLastX, py - joyLastY) < JOY_MIN_STEP) return;
+    joyLastX = px; joyLastY = py;
+
+    const dx = px - joystickStartX, dy = py - joystickStartY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    // Knob follows the finger, clamped to the throw.
+    const k = dist > JOY_THROW ? JOY_THROW / dist : 1;
+    sbJoystickDrawKnob(dx * k, dy * k);
+
+    if (dist < JOY_DEAD) {
+        sbJoystickReset();
+        return;
+    }
+
+    const ux = dx / dist, uy = dy / dist;
+    if (!joystickHasDir) {
+        joyDirX = ux; joyDirY = uy;
+    } else {
+        // Smooth the direction only near the dead zone, where it is noisy.
+        const a = dist < JOY_DEAD + JOY_SMOOTH_ZONE ? JOY_SMOOTH_ALPHA : 1;
+        let sx = joyDirX + (ux - joyDirX) * a;
+        let sy = joyDirY + (uy - joyDirY) * a;
+        const len = Math.sqrt(sx * sx + sy * sy);
+        if (len < 0.001) { sx = ux; sy = uy; } else { sx /= len; sy /= len; }
+        joyDirX = sx; joyDirY = sy;
+    }
+
+    // 2-stage speed from how far the stick is pushed (with hysteresis).
+    const ratio = Math.min(dist, JOY_THROW) / JOY_THROW;
+    if (!joystickHasDir) {
+        joystickSlow = ratio < JOY_STAGE_SPLIT;
+    } else if (joystickSlow) {
+        if (ratio >= JOY_STAGE_SPLIT + JOY_STAGE_HYST) joystickSlow = false;
+    } else if (ratio < JOY_STAGE_SPLIT - JOY_STAGE_HYST) {
+        joystickSlow = true;
+    }
+    joystickHasDir = true;
+
+    // Vector length = rescaled push after the dead zone (floor keeps it above
+    // main.js's 0.15 "is moving" test). Speed does NOT depend on it.
+    const m = Math.min(1, (Math.min(dist, JOY_THROW) - JOY_DEAD) / (JOY_THROW - JOY_DEAD));
+    const mag = Math.max(0.2, m);
+    joystickInputX = joyDirX * mag;
+    joystickInputY = joyDirY * mag;
+}
+// <<< SB JOYSTICK END
+
 if (joystickZone) {
     joystickZone.addEventListener('touchstart', (e) => {
       if (!gameActive || joystickActive) return;
@@ -3535,12 +3648,22 @@ if (joystickZone) {
       const touch = e.changedTouches[0];
       joystickTouchId = touch.identifier; joystickActive = true;
       const startPoint = clientToLogical(touch.clientX, touch.clientY);
+      // Input origin = where the finger landed (no surprise movement at the
+      // screen edge); the drawn base is clamped fully inside the stage.
       joystickStartX = startPoint.x; joystickStartY = startPoint.y;
+      joyLastX = startPoint.x; joyLastY = startPoint.y;
+      sbJoystickReset();
 
-      joystickBase.style.left = `${joystickStartX - 50}px`;
-      joystickBase.style.top = `${joystickStartY - 50}px`;
+      const lo = JOY_BASE_R + JOY_EDGE_MARGIN;
+      joyBaseCX = Math.max(lo, Math.min(GAME_WIDTH - lo, startPoint.x));
+      joyBaseCY = Math.max(lo, Math.min(GAME_HEIGHT - lo, startPoint.y));
+
+      joystickBase.style.width = `${JOY_BASE_R * 2}px`;
+      joystickBase.style.height = `${JOY_BASE_R * 2}px`;
+      joystickBase.style.left = `${joyBaseCX - JOY_BASE_R}px`;
+      joystickBase.style.top = `${joyBaseCY - JOY_BASE_R}px`;
       joystickBase.style.display = 'block';
-      joystickKnob.style.left = '30px'; joystickKnob.style.top = '30px';
+      sbJoystickDrawKnob(0, 0);
     });
 
     joystickZone.addEventListener('touchmove', (e) => {
@@ -3549,12 +3672,7 @@ if (joystickZone) {
       for (let touch of e.touches) {
         if (touch.identifier === joystickTouchId) {
           const movePoint = clientToLogical(touch.clientX, touch.clientY);
-          let deltaX = movePoint.x - joystickStartX, deltaY = movePoint.y - joystickStartY;
-          let distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
-          const maxRadius = 40; 
-          if (distance > maxRadius) { deltaX = (deltaX / distance) * maxRadius; deltaY = (deltaY / distance) * maxRadius; }
-          joystickKnob.style.left = `${30 + deltaX}px`; joystickKnob.style.top = `${30 + deltaY}px`;
-          joystickInputX = deltaX / maxRadius; joystickInputY = deltaY / maxRadius;
+          sbJoystickUpdate(movePoint.x, movePoint.y);
         }
       }
     });
@@ -3563,7 +3681,8 @@ if (joystickZone) {
       if (!joystickActive) return;
       for (let touch of e.changedTouches) {
         if (touch.identifier === joystickTouchId) {
-          joystickActive = false; joystickTouchId = null; joystickInputX = 0; joystickInputY = 0;
+          joystickActive = false; joystickTouchId = null;
+          sbJoystickReset();
           joystickBase.style.display = 'none'; 
         }
       }
