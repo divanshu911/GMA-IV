@@ -1443,6 +1443,7 @@ const STARTUP_LOAD_FADE_MS = 450;           // title screen -> loading screen cr
 const STARTUP_WORLD_FADE_MS = 900;          // black -> world when gameplay begins
 const STARTUP_MUSIC_TIMEOUT_MS = 30000;     // failure guard for the (optional) music prefetch only
 const TITLE_MAX_COVER_CROP = 0.12;          // above this the artwork is fitted instead of cropped
+const STARTUP_BLACKWAIT_MS = 3000;          // plain black screen before the title card/screen may appear
 
 // Menu block, in logical game units. centerY is the vertical centre of the
 // three-button stack as a fraction of the screen height.
@@ -1455,7 +1456,7 @@ let mapAssetLoaded = false;
 let collisionMapAssetLoaded = false;
 
 const startup = {
-    stage: "card",                      // card | title | loading | montage | done
+    stage: "blackwait",                 // blackwait | card | title | loading | montage | done
     assets: { map: false, collision: false, music: false },
     failed: null,                       // name of a required asset that failed to load
     loadingShownAt: null,               // performance.now() of the first drawn loading frame
@@ -1468,7 +1469,9 @@ const startup = {
     musicEl: null,
     musicBlobUrl: null,
     backdrop: null,
-    worldFadeStart: null
+    worldFadeStart: null,
+    blackWaitStart: null,                // performance.now() of the first drawn blackwait frame
+    titleImageFailed: false              // true once the blackwait timer has elapsed with no image
 };
 
 // Hide the gameplay controls while the startup screens run (existing CSS class).
@@ -1543,13 +1546,38 @@ function startupPreloadMusic() {
 // must appear on the first JS ticks and must NOT wait for map/sprites/sounds.
 function startupBeginTitleFlow() {
     startupPreloadMusic();
-    if (startup.stage !== "card") return;
-    // storyline.js is loaded before this listener fires, so the title card is available.
-    if (typeof showPostMontageTitleCard === "function") {
-        showPostMontageTitleCard(() => { startup.stage = "title"; });
-    } else {
-        startup.stage = "title";
+    // Nothing else to kick off here: the "blackwait" stage (a plain black
+    // screen) is already the initial stage, and updateStartupFlow/drawStartupFlow
+    // handle its timing and the hand-off into "card" once it elapses.
+}
+
+// Called once STARTUP_BLACKWAIT_MS has elapsed on the black screen. Moves on
+// to the title card only if the title screen image is ready by then;
+// otherwise the black screen stays up with a failure message, and this is
+// re-checked every frame so it can still recover if the image finishes
+// loading late.
+function startupTryLeaveBlackwait() {
+    const img = startupTitleImage;
+    const ready = img.complete && img.naturalWidth > 0;
+
+    if (ready) {
+        startup.titleImageFailed = false;
+        // storyline.js is loaded before this runs, so the title card is available.
+        if (typeof showPostMontageTitleCard === "function") {
+            startup.stage = "card";
+            showPostMontageTitleCard(() => { startup.stage = "title"; });
+        } else {
+            startup.stage = "title";
+        }
+        return;
     }
+
+    // Either the image finished loading and failed (naturalWidth 0, most
+    // likely a network error), or it's still downloading after the wait.
+    // Either way: show the failure message and keep the black screen up.
+    // updateStartupFlow calls this again every frame, so if the image
+    // finishes loading successfully a little late, startup still recovers.
+    startup.titleImageFailed = true;
 }
 if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", startupBeginTitleFlow);
@@ -1742,6 +1770,17 @@ function startupBeginMontage() {
 function updateStartupFlow(dt) {
     const s = startup;
 
+    if (s.stage === "blackwait") {
+        if (s.blackWaitStart === null) return true;    // not on screen yet (set by drawStartupFlow)
+        // Once the failure message has been shown, this is final: no silent
+        // recovery into the title card after the user has already been told
+        // it failed to start. The only way forward from here is a refresh.
+        if (s.titleImageFailed) return true;
+        const elapsed = performance.now() - s.blackWaitStart;
+        if (elapsed >= STARTUP_BLACKWAIT_MS) startupTryLeaveBlackwait();
+        return true;
+    }
+
     if (s.stage === "title") {
         const sec = Math.min(dt, 4) / 60;
         const k = 1 - Math.exp(-sec * 14);
@@ -1771,6 +1810,13 @@ function drawStartupFlow(c) {
     c.save();
     c.fillStyle = "#000000";
     c.fillRect(0, 0, w, h);
+
+    if (s.stage === "blackwait") {
+        if (s.blackWaitStart === null) s.blackWaitStart = performance.now();
+        if (s.titleImageFailed) startupDrawBlackwaitFailure(c, w, h);
+        c.restore();
+        return true;
+    }
 
     if (s.stage === "loading") {
         if (s.loadingShownAt === null) s.loadingShownAt = performance.now();
@@ -1918,6 +1964,22 @@ function startupDrawMenu(c, w, h) {
         startupDrawSpaced(c, TITLE_MENU_LABELS[i], r.x + r.w / 2, r.y + r.h / 2 + 1, 2.4);
         c.restore();
     }
+}
+
+// Shown on the plain black screen once STARTUP_BLACKWAIT_MS has elapsed and
+// the title screen image still hasn't finished loading.
+function startupDrawBlackwaitFailure(c, w, h) {
+    const cx = w / 2, cy = h * 0.5;
+    c.textAlign = "left";
+    c.textBaseline = "middle";
+    c.shadowColor = "rgba(0, 0, 0, 0.85)";
+    c.shadowBlur = 4;
+    c.font = "800 13px " + TITLE_FONT;
+    c.fillStyle = "#e8452c";
+    startupDrawSpaced(c, "FAILED TO START", cx, cy - 10, 2);
+    c.font = "700 10px " + TITLE_FONT;
+    c.fillStyle = "rgba(246, 242, 232, 0.75)";
+    startupDrawSpaced(c, "TRY CHECKING YOUR INTERNET/WI-FI AND REFRESH THE PAGE", cx, cy + 10, 1.2);
 }
 
 function startupDrawLoading(c, w, h, elMs) {
