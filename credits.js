@@ -70,7 +70,7 @@
         var e = [];
         var add = function (list) { for (var i = 0; i < list.length; i++) e.push(list[i]); };
 
-        e.push({ s: "title", t: "STREETBOUND - CREDITS" });
+        e.push({ s: "title", t: "STREETBOUND: NAVORIYA - CREDITS" });
         e.push({ s: "gap", h: 34 });
 
         e.push({ s: "h1", t: "DEVELOPED BY" });
@@ -114,7 +114,7 @@
 
         e.push({ s: "rule" });
         e.push({ s: "h1", t: "SPECIAL THANKS" });
-        e.push({ s: "text", t: "Thanks to everyone who tested StreetBound and gave feedback." });
+        e.push({ s: "text", t: "Thanks to everyone who tested StreetBound: Navoriya and gave feedback." });
         return e;
     }
 

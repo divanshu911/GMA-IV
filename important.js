@@ -1435,7 +1435,7 @@ function drawClock() {
 // ShadowLighting.status. Nothing is initialised a second time.
 
 const TITLE_SCREEN_IMAGE_URL =
-    "https://raw.githubusercontent.com/divanshu911/My-game-assets/refs/heads/main/Title_screen.jpg";
+    "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/IMG_20261218_170626.jpg";
 
 const STARTUP_MIN_LOAD_FIRST_MS = 6000;     // gma_has_played !== "true"
 const STARTUP_MIN_LOAD_RETURN_MS = 3000;    // gma_has_played === "true"

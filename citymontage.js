@@ -37,6 +37,7 @@ const CM_FADE_OUT = 4.5;
 const CM_MUSIC_VOL = 0.5;
 const CM_DAY_HOUR = 12;           // noon
 const CM_SKIP_FADE = 0.45;
+const CM_WELCOME_HOLD = 3;        // seconds the final black screen (with the welcome text) is held
 
 let cityMontageActive = false;    // read by main.js
 let cityMontage = null;           // all montage-only state lives here
@@ -734,7 +735,12 @@ function updateCityMontage(dt) {
         cmCamStep(m, sec);
         cmAudioStep(m, sec);
 
-        if (m.t >= m.endT) cmFinish(m, "end");
+        // Hold the closing black screen so "Welcome to Navoriya" can be read, then hand over.
+        if (m.t >= m.endT) {
+            m.black = 1;
+            m.welcomeT = (m.welcomeT || 0) + sec;
+            if (m.welcomeT >= CM_WELCOME_HOLD) cmFinish(m, "end");
+        }
     } catch (err) {
         // Never leave the player stuck in a broken cinematic.
         console.error("[City montage] aborted:", err);
@@ -791,6 +797,20 @@ function drawCityMontageOverlay(ctx) {
     if (m.black > 0.001) {
         ctx.fillStyle = "rgba(0, 0, 0, " + Math.min(1, m.black) + ")";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    // "Welcome to Navoriya": fades in over the closing black, not shown when skipping.
+    if (!m.skipping && m.fadingOut) {
+        const a = Math.max(0, Math.min(1, (m.black - 0.7) / 0.3));
+        if (a > 0.001) {
+            ctx.save();
+            ctx.globalAlpha = a;
+            ctx.fillStyle = "#f6f2e8";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.font = "800 " + Math.round(canvas.height * 0.07) + "px 'Segoe UI','Helvetica Neue',Arial,sans-serif";
+            ctx.fillText("Welcome to Navoriya", canvas.width / 2, canvas.height / 2);
+            ctx.restore();
+        }
     }
 }
 

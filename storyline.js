@@ -184,6 +184,26 @@ function drawPostMontageTitleCard(ctx) {
         ctx.fillText(word[i], x, (1 - la) * 10);
         x += widths[i] + spacing;
     }
+
+    // Subtitle under the lower accent rule: "NAVORIYA" (the full title is "StreetBound: Navoriya").
+    const subPx = 24;
+    const sub = "NAVORIYA";
+    ctx.font = "800 " + subPx + "px 'Segoe UI','Helvetica Neue',Arial,sans-serif";
+    const subSpacing = 14 - 6 * p;
+    const subWidths = [];
+    let subTotal = 0;
+    for (let i = 0; i < sub.length; i++) {
+        subWidths[i] = ctx.measureText(sub[i]).width;
+        subTotal += subWidths[i];
+    }
+    subTotal += subSpacing * (sub.length - 1);
+    ctx.globalAlpha = textAlpha * clamp01((elapsed - 0.9) / 0.6);
+    ctx.fillStyle = "#f6f2e8";
+    let sx = -subTotal * 0.5;
+    for (let i = 0; i < sub.length; i++) {
+        ctx.fillText(sub[i], sx, fontPx * 0.78 + 28);
+        sx += subWidths[i] + subSpacing;
+    }
     ctx.restore();
 }
 
