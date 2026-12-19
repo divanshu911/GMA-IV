@@ -1448,7 +1448,7 @@ const STARTUP_BLACKWAIT_MS = 3000;          // plain black screen before the tit
 // Menu block, in logical game units. centerY is the vertical centre of the
 // three-button stack as a fraction of the screen height.
 const TITLE_MENU = { w: 210, h: 36, gap: 12, centerY: 0.5 };
-const TITLE_MENU_LABELS = ["PLAY GAME", "COMING SOON :)", "CREDITS"];
+const TITLE_MENU_LABELS = ["PLAY GAME", "SETTINGS", "CREDITS"];
 const TITLE_FONT = "'Segoe UI','Helvetica Neue',Arial,sans-serif";
 
 // Old flags, still assigned by main.js's load handlers. Kept so nothing else breaks.
@@ -1925,8 +1925,8 @@ function startupDrawMenu(c, w, h) {
     for (let i = 0; i < rects.length; i++) {
         const r = rects[i];
         const e = s.hover[i];
-        // PLAY GAME (0) and CREDITS (2) are fully bright; SETTINGS stays muted.
-        const enabled = (i === 0 || i === 2);
+        // PLAY GAME (0), SETTINGS (1) and CREDITS (2) are all fully bright.
+        const enabled = (i === 0 || i === 1 || i === 2);
         const pressed = (i === 0) && s.pressIdx === 0 && s.pressInside;
 
         c.save();

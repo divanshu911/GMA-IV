@@ -61,7 +61,9 @@ const CanvasUI = (function () {
         variants: {
             // Meaningful states only: dangerous actions and race invitation.
             danger: { fill: 'rgba(54,16,16,0.80)', fillHover: 'rgba(74,22,22,0.86)', border: 'rgba(231,76,60,0.82)' },
-            invite: { fill: 'rgba(50,42,10,0.80)', fillHover: 'rgba(70,58,14,0.86)', border: 'rgba(241,196,15,0.82)' }
+            invite: { fill: 'rgba(50,42,10,0.80)', fillHover: 'rgba(70,58,14,0.86)', border: 'rgba(241,196,15,0.82)' },
+            // Selected option / ON toggle (used by the Settings screen).
+            selected: { fill: 'rgba(60,40,12,0.86)', fillHover: 'rgba(82,54,14,0.90)', border: 'rgba(242,163,58,0.92)' }
         }
     };
 
@@ -1106,10 +1108,32 @@ const CanvasUI = (function () {
     installInput();
 
     // ------------------------------------------------------------------
+    // Stand-alone drawing helpers (used by the Settings screen, which lives on
+    // the title stage where the gameplay registry is intentionally closed).
+    // They reuse drawButton / drawPanelChrome, so the look is identical.
+    // spec: { x, y, w, h, label, variant?, font?, disabled?, opacity? }
+    // state: 'normal' | 'hover' | 'pressed'
+    // ------------------------------------------------------------------
+    function drawControl(ctx, spec, state) {
+        const rect = { x: spec.x, y: spec.y, w: spec.w, h: spec.h };
+        const b = {
+            kind: 'text', label: spec.label || '', variant: spec.variant || 'default',
+            variantWhen: null, accent: null, dimmed: false, disabled: !!spec.disabled,
+            fontOverride: spec.font || null, _fade: 1,
+            style: { opacity: spec.opacity === undefined ? '' : String(spec.opacity) },
+            rect() { return rect; }
+        };
+        drawButton(ctx, b, state || 'normal');
+    }
+
+    // ------------------------------------------------------------------
     // Public API
     // ------------------------------------------------------------------
     return {
         THEME: THEME,
+        // Settings screen helpers (see drawControl above).
+        drawControl: drawControl,
+        drawPanel: drawPanelChrome,
         get: id => registry.get(id) || null,
         // Register an extra gameplay button (used as a fallback by initHomeBtn).
         create: (id, opts) => registry.get(id) || createButton(id, opts),
