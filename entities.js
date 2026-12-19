@@ -2498,6 +2498,63 @@ this.punctureSparkSide =
     this.setSirenState(0);
     this.sirenBoostTimer = 0;
   }
+  // Moves an off-map vehicle to the nearest healthy road point, facing along
+  // the road, with its driving state reset to normal.
+  sbRespawnOnNearestRoad(cars) {
+    // Start the search from the closest point inside the map.
+    const startX = Math.min(Math.max(this.x, 0), mapWidth - 1);
+    const startY = Math.min(Math.max(this.y, 0), mapHeight - 1);
+
+    let spot = null;
+    for (let attempt = 0; attempt < 5 && !spot; attempt++) {
+      const cand = npcFindHealthyRoadNear(startX, startY);
+      if (!cand) break;
+
+      // Don't drop the car on top of another vehicle.
+      let clear = true;
+      if (cars && cars.length) {
+        for (let i = 0; i < cars.length; i++) {
+          const o = cars[i];
+          if (!o || o === this || o.exploded) continue;
+          const ox = o.x - cand.x;
+          const oy = o.y - cand.y;
+          if (ox * ox + oy * oy < 45 * 45) { clear = false; break; }
+        }
+      }
+      if (clear) spot = cand;
+    }
+
+    if (!spot) spot = getRandomRoadPosition();
+
+    // Face along the road: pick the direction with the longest unbroken road.
+    let bestDir = 0;
+    let bestRun = -1;
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      let run = 0;
+      for (let d = 8; d <= 120; d += 8) {
+        if (!isRoadColor(spot.x + Math.cos(a) * d, spot.y + Math.sin(a) * d)) break;
+        run = d;
+      }
+      if (run > bestRun) { bestRun = run; bestDir = a; }
+    }
+
+    this.x = spot.x;
+    this.y = spot.y;
+    this.angle = bestDir + Math.PI / 2; // sprite angle = heading + 90deg
+
+    // Normal driving state.
+    this.speed = this.baseSpeed;
+    this.reverseTimer = 0;
+    this.stuckTimer = 0;
+    this.turnDirection = Math.random() < 0.5 ? 1 : -1;
+    this.lastX = this.x;
+    this.lastY = this.y;
+    this._sbOffMapSince = 0;
+    this._aiLodAccumulatedDt = 0;
+    this._aiLodFrameCounter = 0;
+  }
+
   updateAI(dt, player, npcs, cars) {
     // --- DECOUPLE PLAYER & EMPTY CARS FROM AI CONTROL ---
 if (this.isParked || this.health <= 0 || this.exploded || !this.hasDriver) return;
@@ -2541,6 +2598,40 @@ if (typeof playerCar !== 'undefined' && playerCar && this.id === playerCar.id) r
     if (this.lastY === undefined) this.lastY = this.y;
 
     const forwardAngle = this.angle - Math.PI / 2;
+
+    // --- OFF-MAP SAFETY CHECK (staggered, off-road vehicles only) ---
+    // Runs once every 15 frames per vehicle, offset by vehicle id so the
+    // cars never all check on the same frame. Vehicles that are on a road
+    // skip this completely. Bounds are 4 plain comparisons, no distance math.
+    {
+      const sbFrameCount = window.frameCount || 0;
+      const sbVehicleIndex = Number.isFinite(this.id) ? this.id : 0;
+
+      if (
+        (sbFrameCount + sbVehicleIndex) % 15 === 0 &&
+        !this.isTaxi &&
+        typeof isRoadColor === 'function' &&
+        mapWidth > 0 &&
+        !isRoadColor(this.x, this.y)
+      ) {
+        if (this.x < 0 || this.x > mapWidth || this.y < 0 || this.y > mapHeight) {
+          // Respawn right away if the player can't see it; if it is on screen,
+          // give it up to 3 seconds to come back before it is respawned.
+          const sbNow = performance.now();
+          if (!this._sbOffMapSince) this._sbOffMapSince = sbNow;
+
+          const sbVisible =
+            typeof isEntityOnScreen === 'function' && isEntityOnScreen(this, 150);
+
+          if (!sbVisible || sbNow - this._sbOffMapSince > 3000) {
+            this.sbRespawnOnNearestRoad(cars);
+            return;
+          }
+        } else {
+          this._sbOffMapSince = 0;
+        }
+      }
+    }
 
     // --- REVERSING STATE (STUCK ESCAPE MANEUVER) ---
     if (this.reverseTimer > 0) {
@@ -2605,7 +2696,7 @@ if (typeof playerCar !== 'undefined' && playerCar && this.id === playerCar.id) r
         } else {
           // Trigger escape turn if blocked by solid non-walkable obstacle
           this.reverseTimer = 30;
-          this.turnDirection = Math.random() < 0.5 ? 1 : -1;
+          this.turnDirection = angleDiff >= 0 ? 1 : -1; // turn toward the nearest road
         }
         return;
       }

@@ -2691,6 +2691,7 @@ if (!isInsideHouse && !isInsideDealership) {
          npc.update(dt);
      } 
 
+window.frameCount = (window.frameCount || 0) + 1; // global frame counter for staggered vehicle checks
 snapshotCarPositions();
 
 
