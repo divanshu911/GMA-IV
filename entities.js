@@ -2349,6 +2349,161 @@ if (this.path && this.pathIndex < this.path.length) {
 }
 
 
+
+// ============================================================================
+// VEHICLE OFF-ROAD RECOVERY HELPERS (road-only recovery, no teleporting)
+// getTerrainType() is left untouched. These helpers add a stricter, recovery-only
+// view of the same collisionData so trees, buildings, rivers and the map edge
+// can never be driven through while a vehicle is recovering.
+// ============================================================================
+const SB_REC_CELL = 8;                 // recovery path grid size in px
+const SB_REC_REVERSE_FRAMES = 120;     // 2 seconds at 60 fps (dt is in 60 fps frames)
+const SB_REC_SPEED_SCALE = 0.5;        // recovery speed = 50% of normal
+const SB_REC_TURN_SCALE = 0.5;         // recovery turn rate = 50% of normal
+const SB_REC_FOOTPRINT = 0.5;          // footprint = the car as drawn (half its length/width either side of centre)
+
+// Raw classification of one pixel: 0 = hard (building, river, tree, black outline,
+// outside the map), 1 = road, 2 = road-edge line, 3 = open grass.
+function sbRecRaw(px, py) {
+  if (px < 0 || px >= mapWidth || py < 0 || py >= mapHeight) return 0;
+  const i = (py * mapWidth + px) * 4;
+  const r = collisionData[i], g = collisionData[i + 1], b = collisionData[i + 2];
+  const t = getTerrainType(r, g, b);
+
+  if (t === "ROAD") return 1;
+  if (t === "TRANSITION") return 2;
+  if (t === "GRASS") {
+    // getTerrainType() calls the olive tree canopy "GRASS" (walkable). Plain
+    // lawn and the dark-green curb line next to roads have almost no red
+    // (r < 48), while the olive canopy has r of 48-135, so r >= 48 is a tree.
+    return r >= 48 ? 0 : 3;
+  }
+  return 0; // BLOCKED: buildings, river, black outlines
+}
+
+// Ground under a point, as seen by a recovering vehicle:
+// 0 = solid (building, river, tree, outside map), 1 = road, 2 = road-edge line
+// or thin outline, 3 = open grass. Buildings, trees and the river are large
+// masses, but the map also has 1-4 px outlines (curb lines) that are not
+// obstacles. A hard pixel therefore only counts as solid when it is also hard
+// 2 px to the left, right, above and below; thinner lines are treated as edge.
+function sbRecGround(x, y) {
+  if (!collisionData || mapWidth === 0) return 0;
+  const px = Math.floor(x);
+  const py = Math.floor(y);
+  if (px < 0 || px >= mapWidth || py < 0 || py >= mapHeight) return 0;
+
+  const g = sbRecRaw(px, py);
+  if (g !== 0) return g;
+  if (sbRecRaw(px - 2, py) === 0 && sbRecRaw(px + 2, py) === 0 &&
+      sbRecRaw(px, py - 2) === 0 && sbRecRaw(px, py + 2) === 0) return 0;
+  return 2;
+}
+
+// How many of the 9 footprint sample points (4 corners, 4 edge midpoints, centre)
+// of a car at (x, y) facing `angle` (sprite angle) are on blocked ground.
+function sbRecBlockedCount(x, y, car, angle) {
+  const heading = angle - Math.PI / 2;
+  const fx = Math.cos(heading), fy = Math.sin(heading);
+  const sx = -fy, sy = fx;
+  const hl = Math.max(5, (car.length || 28) * SB_REC_FOOTPRINT);
+  const hw = Math.max(5, (car.width || 16) * SB_REC_FOOTPRINT);
+  let n = 0;
+  for (let f = -1; f <= 1; f++) {
+    for (let s = -1; s <= 1; s++) {
+      if (sbRecGround(x + fx * hl * f + sx * hw * s, y + fy * hl * f + sy * hw * s) === 0) n++;
+    }
+  }
+  return n;
+}
+
+// Nearest non-blocked point within maxR (used only to creep out of an obstacle).
+function sbRecNearestOpen(x, y, maxR) {
+  for (let r = 4; r <= maxR; r += 4) {
+    const steps = Math.max(8, Math.floor((r * Math.PI * 2) / 6));
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+      if (sbRecGround(px, py) !== 0) return { x: px, y: py };
+    }
+  }
+  return null;
+}
+
+// Breadth-first search over a SB_REC_CELL grid. A cell is passable only if its
+// centre AND eight points on a circle of radius `clr` around it are not blocked.
+// With clr = the car's half-diagonal the whole footprint fits at any heading, so
+// the path keeps a margin from buildings, trees and the river. Returns waypoints
+// (world px) from the car to the nearest ROAD cell, or null if none is reachable
+// inside `radius`. Blocked cells are never entered and diagonals never cut a
+// blocked corner.
+function sbRecFindPath(car, radius, clr) {
+  const cs = SB_REC_CELL;
+  const R = Math.ceil(radius / cs);
+  const W = 2 * R + 1;
+  const ox = Math.floor(car.x / cs) - R;
+  const oy = Math.floor(car.y / cs) - R;
+  const dg = clr * 0.7071;
+
+  const memo = new Int8Array(W * W);        // 0 unknown, 1 passable, 2 blocked
+  const passable = (cx, cy) => {
+    const lx = cx - ox, ly = cy - oy;
+    if (lx < 0 || ly < 0 || lx >= W || ly >= W) return false;
+    const k = ly * W + lx;
+    if (memo[k]) return memo[k] === 1;
+    const wx = cx * cs + cs / 2, wy = cy * cs + cs / 2;
+    const ok =
+      sbRecGround(wx, wy) !== 0 &&
+      sbRecGround(wx - clr, wy) !== 0 && sbRecGround(wx + clr, wy) !== 0 &&
+      sbRecGround(wx, wy - clr) !== 0 && sbRecGround(wx, wy + clr) !== 0 &&
+      sbRecGround(wx - dg, wy - dg) !== 0 && sbRecGround(wx + dg, wy - dg) !== 0 &&
+      sbRecGround(wx - dg, wy + dg) !== 0 && sbRecGround(wx + dg, wy + dg) !== 0;
+    memo[k] = ok ? 1 : 2;
+    return ok;
+  };
+
+  const sx = Math.floor(car.x / cs), sy = Math.floor(car.y / cs);
+  const prev = new Int32Array(W * W).fill(-2);
+  const queue = new Int32Array(W * W);
+  let qh = 0, qt = 0;
+  const sk = (sy - oy) * W + (sx - ox);
+  prev[sk] = -1;
+  queue[qt++] = sk;
+
+  const DX = [1, -1, 0, 0, 1, 1, -1, -1];
+  const DY = [0, 0, 1, -1, 1, -1, 1, -1];
+  let goal = -1;
+
+  while (qh < qt) {
+    const k = queue[qh++];
+    const cx = (k % W) + ox, cy = ((k / W) | 0) + oy;
+
+    // Goal: a road cell (never the start cell itself, which is off-road).
+    if (k !== sk && sbRecGround(cx * cs + cs / 2, cy * cs + cs / 2) === 1) { goal = k; break; }
+
+    for (let d = 0; d < 8; d++) {
+      const nx = cx + DX[d], ny = cy + DY[d];
+      const lx = nx - ox, ly = ny - oy;
+      if (lx < 0 || ly < 0 || lx >= W || ly >= W) continue;
+      const nk = ly * W + lx;
+      if (prev[nk] !== -2) continue;
+      if (!passable(nx, ny)) continue;
+      if (d >= 4 && (!passable(cx + DX[d], cy) || !passable(cx, cy + DY[d]))) continue; // no corner cutting
+      prev[nk] = k;
+      queue[qt++] = nk;
+    }
+  }
+  if (goal < 0) return null;
+
+  const path = [];
+  for (let k = goal; k !== -1; k = prev[k]) {
+    path.push({ x: ((k % W) + ox) * cs + cs / 2, y: (((k / W) | 0) + oy) * cs + cs / 2 });
+  }
+  path.reverse();
+  path.shift(); // drop the start cell (the car is already there)
+  return path.length ? path : null;
+}
+
 // === IMPROVED DYNAMIC CAR CLASS WITH OBSTACLE AVOIDANCE & DECOUPLED PLAYER CONTROLS ===
 class Car {
   constructor(id, x, y, color, isPolice = false, type = null) {
@@ -2555,6 +2710,144 @@ this.punctureSparkSide =
     this._aiLodFrameCounter = 0;
   }
 
+  // Is moving this car to (nx, ny) facing `angle` acceptable while recovering?
+  // Accepts a clear footprint, or a move that does not make an existing overlap worse.
+  sbRecStepOk(nx, ny, angle) {
+    const newBlocked = sbRecBlockedCount(nx, ny, this, angle);
+    if (newBlocked === 0) return true;
+    const curBlocked = sbRecBlockedCount(this.x, this.y, this, this.angle);
+    return curBlocked > 0 && newBlocked <= curBlocked && sbRecGround(nx, ny) !== 0;
+  }
+
+  // Move one step at signed `spd`, trying each steering delta in turn and taking the
+  // first one whose footprint is acceptable. Returns true if the car moved.
+  sbRecTryMove(spd, deltas, dt) {
+    for (let i = 0; i < deltas.length; i++) {
+      const na = this.angle + deltas[i];
+      const fa = na - Math.PI / 2;
+      const nx = this.x + Math.cos(fa) * spd * dt;
+      const ny = this.y + Math.sin(fa) * spd * dt;
+      if (this.sbRecStepOk(nx, ny, na)) { this.angle = na; this.x = nx; this.y = ny; return true; }
+    }
+    return false;
+  }
+
+  // Road-only recovery. Returns true if it handled this frame (the caller must
+  // return), false if the car is only briefly on a road-edge line and normal
+  // driving should carry on. Phase 1: reverse slowly (2 s max). Phase 2: BFS
+  // path to the nearest road tile through non-blocked ground only.
+  sbRunRecovery(dt) {
+    let rec = this._sbRec;
+    const ground = sbRecGround(this.x, this.y);
+
+    if (!rec) {
+      // Lane markings / road-edge lines read as "not road" for a few frames.
+      // Ignore those so cars crossing a line don't start a recovery.
+      this._sbRecEdgeTime = (this._sbRecEdgeTime || 0) + dt;
+      if (ground === 2 && this._sbRecEdgeTime < 20) return false;
+      rec = this._sbRec = {
+        phase: 'REVERSE', t: 0, path: null, idx: 0,
+        cool: 0, backoff: 0, fails: 0, px: this.x, py: this.y, pt: 0
+      };
+    }
+
+    const base = this.baseSpeed;
+    const wrap = (a) => { while (a < -Math.PI) a += Math.PI * 2; while (a > Math.PI) a -= Math.PI * 2; return a; };
+    rec.t += dt;
+
+    // Already inside an obstacle (should not happen any more): drive out slowly
+    // by the shortest way to open ground. No teleport, no hiding.
+    if (ground === 0) {
+      const o = sbRecNearestOpen(this.x, this.y, 64);
+      if (o) {
+        const diff = wrap(Math.atan2(o.y - this.y, o.x - this.x) + Math.PI / 2 - this.angle);
+        this.angle += Math.sign(diff) * Math.min(Math.abs(diff), this.turnSpeed * SB_REC_TURN_SCALE * dt);
+        this.speed = base * 0.25;
+        const fa0 = this.angle - Math.PI / 2;
+        this.x += Math.cos(fa0) * this.speed * dt;
+        this.y += Math.sin(fa0) * this.speed * dt;
+        return true;
+      }
+    }
+
+    // PHASE 1: reverse straight back (the way it came), slowly, collision-checked.
+    if (rec.phase === 'REVERSE') {
+      if (rec.t >= SB_REC_REVERSE_FRAMES) {
+        rec.phase = 'PATH';
+      } else {
+        this.speed = -base * 0.25;
+        if (this.sbRecTryMove(this.speed, [0], dt)) return true;   // straight back, the way it came
+        rec.phase = 'PATH';   // reverse is blocked, so it is not working
+        this.speed = 0;
+      }
+    }
+
+    // PHASE 2: short checked back-off before a re-plan (never through a blocked tile).
+    if (rec.backoff > 0) {
+      rec.backoff -= dt;
+      this.speed = -base * 0.25;
+      const t = this.turnSpeed * SB_REC_TURN_SCALE * dt;
+      const dir = rec.fails % 2 ? 1 : -1;              // alternate the steering lock
+      if (!this.sbRecTryMove(this.speed, [0, dir * t, -dir * t], dt)) rec.backoff = 0;
+      if (rec.backoff <= 0) { rec.path = null; this.speed = 0; }
+      return true;
+    }
+
+    // PHASE 2: (re)plan on road-only BFS, widening the search if needed.
+    if (!rec.path || rec.idx >= rec.path.length) {
+      if (rec.cool > 0) { rec.cool -= dt; this.speed = 0; return true; }
+      rec.path = null;
+      // Widest margin first (half-diagonal of the car), tighter only if no wide path exists.
+      const hl = Math.max(5, (this.length || 28) * SB_REC_FOOTPRINT), hw = Math.max(5, (this.width || 16) * SB_REC_FOOTPRINT);
+      const clearances = [Math.hypot(hl, hw) + 1, hw + 2];
+      const radii = [320, 640, 1200];
+      for (let c = 0; c < clearances.length && !rec.path; c++) {
+        for (let i = 0; i < radii.length && !rec.path; i++) rec.path = sbRecFindPath(this, radii[i], clearances[c]);
+      }
+      rec.idx = 0;
+      if (!rec.path) {            // nothing reachable yet: wait, nudge back, try again
+        rec.fails++;
+        rec.cool = 30;
+        rec.backoff = 20;
+        this.speed = 0;
+        return true;
+      }
+    }
+
+    // Follow the path: slow, wide turns, aim a little ahead of the next waypoint.
+    const path = rec.path;
+    while (rec.idx < path.length - 1 && Math.hypot(path[rec.idx].x - this.x, path[rec.idx].y - this.y) < 12) rec.idx++;
+    let li = rec.idx;
+    while (li < path.length - 1 && Math.hypot(path[li].x - this.x, path[li].y - this.y) < 28) li++;
+    const tgt = path[li];
+
+    const diff = wrap(Math.atan2(tgt.y - this.y, tgt.x - this.x) + Math.PI / 2 - this.angle);
+    const maxTurn = this.turnSpeed * SB_REC_TURN_SCALE * dt;
+    const turn = Math.sign(diff) * Math.min(Math.abs(diff), maxTurn);
+
+    const targetSpeed = base * SB_REC_SPEED_SCALE * Math.max(0.3, 1 - Math.abs(diff) / 1.2);
+    if (this.speed < targetSpeed) this.speed = Math.min(targetSpeed, this.speed + 0.03 * dt);
+    else this.speed = Math.max(targetSpeed, this.speed - 0.06 * dt);
+    if (this.speed < 0) this.speed = 0;
+
+    // Preferred: turn toward the waypoint. Otherwise straight, otherwise the other way.
+    // Every option is footprint-checked, so none can enter a blocked tile.
+    if (!this.sbRecTryMove(this.speed, [turn, 0, -Math.sign(diff || 1) * maxTurn], dt)) {
+      // Every option would touch a blocked tile: stop, back off, recalculate.
+      this.speed = 0;
+      rec.backoff = 25;
+      rec.fails++;
+    }
+
+    // Progress watchdog: no real movement for 3 s means re-plan.
+    rec.pt += dt;
+    if (rec.pt > 180) {
+      if (Math.hypot(this.x - rec.px, this.y - rec.py) < 12) { rec.backoff = 30; rec.path = null; rec.fails++; }
+      rec.px = this.x; rec.py = this.y; rec.pt = 0;
+    }
+    return true;
+  }
+
   updateAI(dt, player, npcs, cars) {
     // --- DECOUPLE PLAYER & EMPTY CARS FROM AI CONTROL ---
 if (this.isParked || this.health <= 0 || this.exploded || !this.hasDriver) return;
@@ -2638,10 +2931,20 @@ if (typeof playerCar !== 'undefined' && playerCar && this.id === playerCar.id) r
         this.reverseTimer -= dt;
 
         this.speed = -this.baseSpeed * 0.4;
-        this.angle += 0.035 * this.turnDirection * dt;
+        const sbNewAngle = this.angle + 0.035 * this.turnDirection * dt;
 
-        this.x += Math.cos(forwardAngle) * (this.speed * dt);
-        this.y += Math.sin(forwardAngle) * (this.speed * dt);
+        // Reversing used to move with no terrain check at all, which drove cars
+        // into buildings, trees and the river. Only move onto ground that is
+        // not blocked; otherwise end the reverse instead of cutting through.
+        const sbRevX = this.x + Math.cos(forwardAngle) * (this.speed * dt);
+        const sbRevY = this.y + Math.sin(forwardAngle) * (this.speed * dt);
+        if (this.sbRecStepOk(sbRevX, sbRevY, sbNewAngle)) {
+            this.angle = sbNewAngle;
+            this.x = sbRevX;
+            this.y = sbRevY;
+        } else {
+            this.reverseTimer = 0;
+        }
 
         this.lastX = this.x;
         this.lastY = this.y;
@@ -2655,51 +2958,20 @@ if (typeof playerCar !== 'undefined' && playerCar && this.id === playerCar.id) r
     }
 
     // --- OFF-ROAD VEHICLE RECOVERY MANEUVER ---
+    // Road-only recovery (see sbRunRecovery): reverse slowly for up to 2 s, then
+    // follow a BFS path over non-blocked ground to the nearest road tile. Never
+    // enters building / tree / river tiles, never teleports. Normal driving
+    // resumes the moment the car's centre is on a road tile again.
     const currentlyOnRoad = typeof isRoadColor === 'function' && isRoadColor(this.x, this.y);
 
-    if (!currentlyOnRoad) {
-      // Sample radial directions to find nearest road vector
-      let bestRoadAngle = null;
-      let minDistance = Infinity;
-
-      for (let ray = 0; ray < 16; ray++) {
-        let testAngle = (ray / 16) * Math.PI * 2;
-        for (let dist = 15; dist <= 300; dist += 15) {
-          let checkX = this.x + Math.cos(testAngle) * dist;
-          let checkY = this.y + Math.sin(testAngle) * dist;
-          if (typeof isRoadColor === 'function' && isRoadColor(checkX, checkY)) {
-            if (dist < minDistance) {
-              minDistance = dist;
-              bestRoadAngle = testAngle + Math.PI / 2; // Adjust for vehicle sprite orientation
-            }
-            break;
-          }
-        }
+    if (currentlyOnRoad) {
+      if (this._sbRec) {
+        this._sbRec = null;                         // exit recovery mode
+        if (this.speed < 0) this.speed = 0;
       }
-
-      if (bestRoadAngle !== null) {
-        // Smoothly turn toward nearest road
-        let angleDiff = bestRoadAngle - this.angle;
-        while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-        while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
-
-        this.angle += Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), this.turnSpeed * dt);
-        this.speed = Math.min(this.baseSpeed, this.speed + 0.03 * dt);
-
-        let nextX = this.x + Math.cos(forwardAngle) * (this.speed * dt);
-        let nextY = this.y + Math.sin(forwardAngle) * (this.speed * dt);
-
-        // Allow temporary drive over walkable grass terrain to recover
-        if (typeof isPlayerCarWalkable === 'function' && isPlayerCarWalkable(nextX, nextY, this)) {
-          this.x = nextX;
-          this.y = nextY;
-        } else {
-          // Trigger escape turn if blocked by solid non-walkable obstacle
-          this.reverseTimer = 30;
-          this.turnDirection = angleDiff >= 0 ? 1 : -1; // turn toward the nearest road
-        }
-        return;
-      }
+      this._sbRecEdgeTime = 0;
+    } else if (typeof sbRecFindPath === 'function' && this.sbRunRecovery(dt)) {
+      return;
     }
 
     // --- DYNAMIC OBSTACLE DETECTION (PLAYER, NPCS, CARS) ---
