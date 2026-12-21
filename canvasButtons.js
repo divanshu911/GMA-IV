@@ -1048,7 +1048,8 @@ const CanvasUI = (function () {
         }
         // Minimap opens the full map with H: show the key under it (gameplay only).
         if (uiGateOpen(null) && typeof gameActive !== 'undefined' && gameActive) {
-            drawKeycap(ctx, 'H', ctx.canvas.width - 64 - 18 + 8, 82 + 64 + 10, 0.9);
+            // left of the minimap ring (clear of the hunger / health icons on the ring)
+            drawKeycap(ctx, 'H', ctx.canvas.width - 82 - 73 - 8, 82, 0.9);
         }
         ctx.restore();
 

@@ -1350,15 +1350,15 @@ class NavigationManager {
 
         ctx.restore();
 
-        // Key hint under the arrow: N cycles the target.
+        // Key hint beside the arrow: N cycles the target.
         ctx.save();
         ctx.font = "bold 10px Arial";
-        ctx.textAlign = "center";
+        ctx.textAlign = "left";
         ctx.textBaseline = "middle";
         ctx.fillStyle = "#ffffff";
         ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
         ctx.shadowBlur = 3;
-        ctx.fillText("[N]", cx, cy + s + 18);
+        ctx.fillText("[N]", cx + s + 8 + 8, cy);     // right of the arrow's disc
         ctx.restore();
 
         // Temporary owner label under the arrow.
