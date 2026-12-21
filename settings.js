@@ -1,5 +1,5 @@
 // ============================================================
-// StreetBound - settings screen (settings.js)       *** UI ONLY ***
+// StreetBound - settings screen (settings.js)
 //
 // Canvas-drawn, opened by the SETTINGS item of the title menu exactly like
 // credits.js opens Credits:
@@ -15,9 +15,15 @@
 //
 // Buttons are drawn with CanvasUI (canvasButtons.js): CanvasUI.drawControl.
 //
-// NOTHING here changes gameplay, rendering, audio or controls. The values are
-// only stored (localStorage) and exposed through GameSettings.get(id) so that a
-// later turn can connect them.
+// GENERAL + INPUT are connected to the game (see "connecting values to the game"
+// below). QUALITY is still only stored: nothing reads it yet.
+//   volume              master multiplier for every HTMLMediaElement + the river
+//                       Web Audio gain (important.js reads GameSettings.masterVolume())
+//   gameIntro           important.js startupBeginMontage() skips the city montage when OFF
+//   joystickSensitivity important.js sbJoystickUpdate() scales throw + dead zone
+//   controlMode         calls the game's own setControlMode() (its own storage key stays
+//                       the source of truth; this screen follows it)
+// Values are saved through the one existing save() / STORAGE_KEY.
 //
 // ---------------------------------------------------------------- EXTENDING
 // The whole page is generated from SCHEMA (sections -> rows). To add an option
@@ -50,7 +56,7 @@
 (function () {
     "use strict";
     if (window.GameSettings) return;
-    console.log("streetbound-settings1-ui-only-settings-screen");
+    console.log("streetbound-settings2-general-input-wired");
 
     if (typeof canvas === "undefined" || typeof ctx === "undefined" ||
         typeof startup === "undefined" || typeof clientToLogical !== "function") {
@@ -195,6 +201,8 @@
         }
         normalizePresets();
         loaded = true;
+        syncFromGame();                                    // control mode: the game's own saved value wins
+        if (V.volume !== undefined) APPLY.volume(V.volume);
     }
 
     function save() {
@@ -205,9 +213,103 @@
 
     function ensureLoaded() { if (!loaded) load(); }
 
+    // ------------------------------------------------------------ connecting values to the game
+    // GENERAL + INPUT only. The Quality rows are deliberately not connected here.
+
+    // ---- Sounds: ONE master multiplier for all audio.
+    // Every sound in the game sets `audio.volume = x` itself (pools, sirens, engine hum,
+    // fire, phone sound, river fallback, montage music, bgMusic). Rather than editing every
+    // call site, HTMLMediaElement.volume is wrapped once: the game still reads and writes the
+    // volume it asked for, the element actually plays at (asked * master). Elements that never
+    // set a volume are picked up on their first play().
+    var master = 1;                                     // Sounds slider as 0..1
+    var REQ = "__sbReqVol";                             // volume the game asked for, per element
+    var mediaRefs = [], pruneAt = 64, hookInstalled = false, nativeGet = null, nativeSet = null;
+
+    function trackMedia(el) {
+        if (typeof WeakRef !== "function") return;
+        if (mediaRefs.length >= pruneAt) {
+            var live = [];
+            for (var i = 0; i < mediaRefs.length; i++) if (mediaRefs[i].deref()) live.push(mediaRefs[i]);
+            mediaRefs = live;
+            pruneAt = Math.max(64, mediaRefs.length * 2);
+        }
+        mediaRefs.push(new WeakRef(el));
+    }
+
+    function adoptMedia(el) {                           // element created before the hook / never given a volume
+        try {
+            var cur = nativeGet.call(el);
+            el[REQ] = cur;
+            trackMedia(el);
+            nativeSet.call(el, cur * master);
+        } catch (e) { }
+    }
+
+    function installVolumeHook() {
+        if (hookInstalled || typeof HTMLMediaElement === "undefined") return;
+        var proto = HTMLMediaElement.prototype;
+        var d = Object.getOwnPropertyDescriptor(proto, "volume");
+        var origPlay = proto.play;
+        if (!d || typeof d.get !== "function" || typeof d.set !== "function" || typeof origPlay !== "function") return;
+        nativeGet = d.get; nativeSet = d.set;
+        hookInstalled = true;
+        Object.defineProperty(proto, "volume", {
+            configurable: true, enumerable: d.enumerable,
+            get: function () { var r = this[REQ]; return (r === undefined) ? nativeGet.call(this) : r; },
+            set: function (v) {
+                var n = +v;
+                if (!(n >= 0 && n <= 1)) { nativeSet.call(this, v); return; }   // invalid: the browser throws exactly as before
+                if (this[REQ] === undefined) trackMedia(this);
+                this[REQ] = n;
+                nativeSet.call(this, n * master);
+            }
+        });
+        proto.play = function () {
+            if (this[REQ] === undefined) adoptMedia(this);
+            return origPlay.apply(this, arguments);
+        };
+    }
+
+    function applyVolumeToMedia() {
+        if (!hookInstalled) return;
+        if (typeof bgMusic !== "undefined" && bgMusic) {           // created in main.js before this file runs
+            if (bgMusic[REQ] === undefined) adoptMedia(bgMusic);
+            try { nativeSet.call(bgMusic, bgMusic[REQ] * master); } catch (e) { }
+        }
+        var live = [];
+        for (var i = 0; i < mediaRefs.length; i++) {
+            var el = mediaRefs[i].deref();
+            if (!el) continue;
+            live.push(mediaRefs[i]);
+            try { nativeSet.call(el, el[REQ] * master); } catch (e) { }
+        }
+        mediaRefs = live;
+    }
+
+    // ---- Controls mode: the game already owns this (setControlMode saves it under its own
+    // key and the first-time panel / map panel / keys 1+2 change it). This screen mirrors it.
+    function syncFromGame() {
+        if (typeof controlMode !== "undefined" && typeof CONTROL_MODE_OBJECT !== "undefined") {
+            V.controlMode = (controlMode === CONTROL_MODE_OBJECT) ? "object" : "screen";
+        }
+    }
+
+    // Applied by setValue() the moment a row changes. gameIntro and joystickSensitivity need
+    // no push: important.js reads them live through GameSettings.get().
+    var APPLY = {
+        volume: function (v) { master = Math.max(0, Math.min(1, v / 100)); applyVolumeToMedia(); },
+        controlMode: function (v) {
+            if (typeof setControlMode === "function" && typeof CONTROL_MODE_OBJECT !== "undefined") {
+                setControlMode(v === "object" ? CONTROL_MODE_OBJECT : CONTROL_MODE_SCREEN);
+            }
+        }
+    };
+
     // The one place values change (UI taps and slider drags both go through it).
     function setValue(row, val) {
         V[row.id] = sanitize(row, val);
+        if (APPLY[row.id]) APPLY[row.id](V[row.id]);      // General + Input: act on the game at once
         if (row.type === "choice" && row.presets && row.presets[V[row.id]] !== undefined) {
             for (var i = 0; i < row.linked.length; i++) V[row.linked[i]] = !!row.presets[V[row.id]];
         }
@@ -1114,12 +1216,15 @@
     // ------------------------------------------------------------ public interface
 
     rebuildIndex();
+    installVolumeHook();
+    ensureLoaded();                                   // saved values are live from boot (volume, intro)
 
     window.GameSettings = {
         STORAGE_KEY: STORAGE_KEY,
         open: open, close: close, isActive: function () { return S.active; },
         update: update, render: render,
-        get: function (id) { ensureLoaded(); return V[id]; },
+        get: function (id) { ensureLoaded(); if (id === "controlMode") syncFromGame(); return V[id]; },
+        masterVolume: function () { return master; },
         getAll: function () { ensureLoaded(); return JSON.parse(JSON.stringify(V)); },
         defaults: function () { return defaultsObj(); },
         schema: SCHEMA,

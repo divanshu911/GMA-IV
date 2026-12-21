@@ -1766,8 +1766,17 @@ function startupBeginMontage() {
     s.stage = "done";                  // drawGame / updateGame now run normally for the montage
     hidePlayerPhoneInstantly();        // the phone must never be visible during the montage
 
+    // Settings > General > "Game intro on start": OFF skips the city montage and goes
+    // straight to gameplay (the same path used when the montage cannot start).
+    let sbIntroOn = true;
+    try {
+        if (window.GameSettings && typeof window.GameSettings.get === "function") {
+            sbIntroOn = window.GameSettings.get("gameIntro") !== false;
+        }
+    } catch (e) { sbIntroOn = true; }
+
     let montageHandlesStart = false;
-    if (typeof startCityMontage === "function") {
+    if (sbIntroOn && typeof startCityMontage === "function") {
         montageHandlesStart = startCityMontage();
     }
     if (!montageHandlesStart) {
@@ -3862,19 +3871,40 @@ function sbJoystickReset() {
     joystickHasDir = false;
 }
 
+// Settings > Input > Joystick sensitivity (0..100, default 50 = exactly the values above).
+// Higher = a shorter push reaches full speed and the dead zone is smaller; lower = longer
+// push. Throw and dead zone scale together (x1.5 at 0, x1.0 at 50, x0.67 at 100), so the
+// 40% / 100% speed stages and everything else keep working the same way.
+function sbJoystickScale() {
+    let sens = 50;
+    try {
+        if (window.GameSettings && typeof window.GameSettings.get === "function") {
+            const v = Number(window.GameSettings.get("joystickSensitivity"));
+            if (isFinite(v)) sens = Math.max(0, Math.min(100, v));
+        }
+    } catch (e) { sens = 50; }
+    return Math.pow(1.5, (50 - sens) / 50);
+}
+
 function sbJoystickUpdate(px, py) {
     // Ignore sub-pixel jitter: keep the previous output.
     if (Math.hypot(px - joyLastX, py - joyLastY) < JOY_MIN_STEP) return;
     joyLastX = px; joyLastY = py;
 
+    const joyScale = sbJoystickScale();
+    const joyThrow = JOY_THROW * joyScale;       // full push distance (sensitivity-scaled)
+    const joyDead = JOY_DEAD * joyScale;         // dead zone (sensitivity-scaled)
+    const joySmooth = JOY_SMOOTH_ZONE * joyScale;
+
     const dx = px - joystickStartX, dy = py - joystickStartY;
     const dist = Math.sqrt(dx * dx + dy * dy);
 
-    // Knob follows the finger, clamped to the throw.
-    const k = dist > JOY_THROW ? JOY_THROW / dist : 1;
+    // Knob follows the finger. It is drawn over the same visual range at every
+    // sensitivity (full push = JOY_THROW px), so it never leaves the base ring.
+    const k = dist > joyThrow ? JOY_THROW / dist : JOY_THROW / joyThrow;
     sbJoystickDrawKnob(dx * k, dy * k);
 
-    if (dist < JOY_DEAD) {
+    if (dist < joyDead) {
         sbJoystickReset();
         return;
     }
@@ -3884,7 +3914,7 @@ function sbJoystickUpdate(px, py) {
         joyDirX = ux; joyDirY = uy;
     } else {
         // Smooth the direction only near the dead zone, where it is noisy.
-        const a = dist < JOY_DEAD + JOY_SMOOTH_ZONE ? JOY_SMOOTH_ALPHA : 1;
+        const a = dist < joyDead + joySmooth ? JOY_SMOOTH_ALPHA : 1;
         let sx = joyDirX + (ux - joyDirX) * a;
         let sy = joyDirY + (uy - joyDirY) * a;
         const len = Math.sqrt(sx * sx + sy * sy);
@@ -3893,7 +3923,7 @@ function sbJoystickUpdate(px, py) {
     }
 
     // 2-stage speed from how far the stick is pushed (with hysteresis).
-    const ratio = Math.min(dist, JOY_THROW) / JOY_THROW;
+    const ratio = Math.min(dist, joyThrow) / joyThrow;
     if (!joystickHasDir) {
         joystickSlow = ratio < JOY_STAGE_SPLIT;
     } else if (joystickSlow) {
@@ -3905,7 +3935,7 @@ function sbJoystickUpdate(px, py) {
 
     // Vector length = rescaled push after the dead zone (floor keeps it above
     // main.js's 0.15 "is moving" test). Speed does NOT depend on it.
-    const m = Math.min(1, (Math.min(dist, JOY_THROW) - JOY_DEAD) / (JOY_THROW - JOY_DEAD));
+    const m = Math.min(1, (Math.min(dist, joyThrow) - joyDead) / (joyThrow - joyDead));
     const mag = Math.max(0.2, m);
     joystickInputX = joyDirX * mag;
     joystickInputY = joyDirY * mag;
@@ -5976,6 +6006,17 @@ function riverFindNearest(px, py, range) {
     S.nearFound = found;
 }
 
+// Settings > General > Sounds as 0..1 (1 when settings.js is not loaded).
+// HTMLMediaElement sounds are scaled inside settings.js; Web Audio gains use this.
+function sbMasterVolume() {
+    try {
+        if (window.GameSettings && typeof window.GameSettings.masterVolume === "function") {
+            return window.GameSettings.masterVolume();
+        }
+    } catch (e) { }
+    return 1;
+}
+
 function riverSndPrepare() {
     const S = RIVER_SND;
     if (S.ac || S.loading || S.failed) return;
@@ -6074,7 +6115,7 @@ function updateRiverAmbience(dt) {
         }
         if (S.src) {
             const now = S.ac.currentTime;
-            S.gain.gain.setTargetAtTime(target, now, 0.12);
+            S.gain.gain.setTargetAtTime(target * sbMasterVolume(), now, 0.12);   // x Settings > Sounds
             S.lp.frequency.setTargetAtTime(cutoff, now, 0.12);
             if (S.pan) S.pan.pan.setTargetAtTime(panValue, now, 0.08);
         }
