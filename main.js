@@ -3338,6 +3338,13 @@ function drawMapSettingsUI(ctx, mapProgress) {
     ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
     ctx.fillStyle = "#1a1a1a";
     ctx.fill();
+
+    // Key hint next to the gear
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 14px Arial";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText("Settings [O]", g.x + g.w + 10, cy);
   } else {
     // --- Settings panel: covers the map, leaves the top strip (Back etc.) clear ---
     const p = L.panel;
@@ -3359,8 +3366,8 @@ function drawMapSettingsUI(ctx, mapProgress) {
     ctx.fillText("Applies to walking and driving, keyboard and joystick", p.x + p.w / 2, L.optScreen.y - 18);
 
     const options = [
-      { rect: L.optScreen, mode: CONTROL_MODE_SCREEN, title: "Screen-relative", desc: "Push to a direction to move. Pushing opposite direction reverses.[recommended for mobile]" },
-      { rect: L.optObject, mode: CONTROL_MODE_OBJECT, title: "Object-relative", desc: "🔝= forward, ⬇️ = reverse, ↔️= turn, relative to your direction.[recommended for desktop]" }
+      { rect: L.optScreen, mode: CONTROL_MODE_SCREEN, title: "Screen-relative [1]", desc: "Push to a direction to move. Pushing opposite direction reverses.[recommended for mobile]" },
+      { rect: L.optObject, mode: CONTROL_MODE_OBJECT, title: "Object-relative [2]", desc: "🔝= forward, ⬇️ = reverse, ↔️= turn, relative to your direction.[recommended for desktop]" }
     ];
 
     options.forEach(o => {
@@ -3864,7 +3871,7 @@ ctx.textAlign = "center";
 ctx.textBaseline = "middle";
 
 ctx.fillText(
-    " BACK",
+    " BACK [H]",
     30 + 130 / 2,
     30 + 45 / 2
 );

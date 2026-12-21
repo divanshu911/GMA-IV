@@ -143,6 +143,7 @@
         downX: 0, downY: 0, lastY: 0, lastMoveT: 0,
         downOnBack: false, downLink: null, insideBack: false,
         backHover: false, linkHover: false,
+        linkFocus: -1,                   // keyboard-selected link (Tab), -1 = none
         prevTouchAction: "", listeners: []
     };
 
@@ -394,6 +395,13 @@
                 }
             }
         }
+        // keyboard-selected link
+        if (S.linkFocus >= 0 && L.links[S.linkFocus]) {
+            var fk = L.links[S.linkFocus], fy = fk.y - sc;
+            c.strokeStyle = "rgba(242, 163, 58, 0.95)";
+            c.lineWidth = 1.5;
+            c.strokeRect(fk.x - 5, fy - fk.hh + 3, fk.w + 10, fk.hh * 2 - 6);
+        }
         c.restore();
 
         // ---- soft fades where text enters / leaves the screen
@@ -435,6 +443,18 @@
         var lw = measureW(c, "BACK (ESC)", 1.5);
         drawSpaced(c, "BACK (ESC)", r.x + (r.w - lw) / 2, r.y + r.h / 2 + 1, 1.5);
         c.restore();
+
+        // key legend, right of BACK
+        var hmax = w - (r.x + r.w + 16) - r.x;
+        if (hmax > 60) {
+            c.save();
+            c.font = "600 10px " + FONT;
+            c.textAlign = "right";
+            c.textBaseline = "middle";
+            c.fillStyle = C_MUTED;
+            c.fillText("Tab Select link   Enter Open   \u2191\u2193 Scroll", w - r.x, r.y + r.h / 2, hmax);
+            c.restore();
+        }
 
         c.restore();
     }
@@ -556,6 +576,25 @@
         if (e.ctrlKey || e.metaKey || e.altKey) return;             // browser shortcuts still work
         stop(e);
         if (e.key === "Escape" || e.code === "Escape") { close(); return; }
+        // Tab / Shift+Tab selects a link, Enter opens it (Up / Down keep scrolling the credits).
+        if (e.key === "Tab") {
+            ensureLayout();
+            var nl = S.layout.links.length;
+            if (nl) {
+                S.linkFocus = e.shiftKey ? (S.linkFocus <= 0 ? nl - 1 : S.linkFocus - 1) : (S.linkFocus + 1) % nl;
+                S.scroll = S.layout.links[S.linkFocus].y - GAME_HEIGHT * 0.5;
+                S.vel = 0;
+                S.pauseUntil = performance.now() + WHEEL_RESUME_MS;
+                clampScroll();
+            }
+            return;
+        }
+        if (e.key === "Enter") {
+            if (!e.repeat && S.linkFocus >= 0 && S.layout && S.layout.links[S.linkFocus]) {
+                try { window.open(S.layout.links[S.linkFocus].url, "_blank", "noopener,noreferrer"); } catch (err) { }
+            }
+            return;
+        }
         var h = GAME_HEIGHT, step = 0;
         if (e.key === "ArrowDown") step = 48;
         else if (e.key === "ArrowUp") step = -48;
@@ -597,6 +636,7 @@
     function open() {
         if (S.active || startup.stage !== "title") return;
         S.active = true;
+        S.linkFocus = -1;
 
         // Park the title screen's own interaction state.
         startup.hoverIdx = -1; startup.pressIdx = -1; startup.pressInside = false;

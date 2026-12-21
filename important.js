@@ -1447,8 +1447,9 @@ const STARTUP_BLACKWAIT_MS = 3000;          // plain black screen before the tit
 
 // Menu block, in logical game units. centerY is the vertical centre of the
 // three-button stack as a fraction of the screen height.
-const TITLE_MENU = { w: 210, h: 36, gap: 12, centerY: 0.5 };
+const TITLE_MENU = { w: 250, h: 36, gap: 12, centerY: 0.5 };
 const TITLE_MENU_LABELS = ["PLAY GAME", "SETTINGS", "CREDITS"];
+const TITLE_MENU_KEYS = ["ENTER", "S", "C"];      // shown on the right of each item
 const TITLE_FONT = "'Segoe UI','Helvetica Neue',Arial,sans-serif";
 
 // Old flags, still assigned by main.js's load handlers. Kept so nothing else breaks.
@@ -1660,6 +1661,17 @@ function startupFlowKey(e) {
     if (st === "montage" || st === "done") return false;
     if (e.ctrlKey || e.metaKey || e.altKey) return true;          // browser shortcuts still work
     if (e.code === "Space" || (e.key && e.key.indexOf("Arrow") === 0)) e.preventDefault();
+    // Title menu keys: Enter = PLAY GAME, S = SETTINGS, C = CREDITS (title screen only).
+    // The Settings / Credits screens swallow keys in the capture phase while they are open.
+    if (st === "title" && !e.repeat) {
+        const tk = (e.key && e.key.length === 1) ? e.key.toLowerCase() : e.key;
+        if (tk === "Enter") { e.preventDefault(); startupPlayPressed(); }
+        else if (tk === "s" && window.GameSettings && typeof window.GameSettings.open === "function") {
+            e.preventDefault(); window.GameSettings.open();
+        } else if (tk === "c" && window.Credits && typeof window.Credits.open === "function") {
+            e.preventDefault(); window.Credits.open();
+        }
+    }
     return true;
 }
 
@@ -1962,6 +1974,13 @@ function startupDrawMenu(c, w, h) {
         c.shadowBlur = 4;
         c.fillStyle = enabled ? "#f6f2e8" : "rgba(246, 242, 232, 0.62)";
         startupDrawSpaced(c, TITLE_MENU_LABELS[i], r.x + r.w / 2, r.y + r.h / 2 + 1, 2.4);
+
+        // keyboard shortcut, e.g. "[ENTER]"
+        c.shadowBlur = 0;
+        c.font = "700 10px " + TITLE_FONT;
+        c.textAlign = "right";
+        c.fillStyle = "rgba(246, 242, 232, 0.62)";
+        c.fillText("[" + TITLE_MENU_KEYS[i] + "]", r.x + r.w - 12, r.y + r.h / 2 + 1);
         c.restore();
     }
 }
@@ -3064,20 +3083,21 @@ function openFirstTimeControlsPanel() {
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.setAttribute("aria-label", "Close");
-    closeBtn.textContent = "\u00d7";
+    closeBtn.textContent = "\u00d7 [Esc]";
     closeBtn.style.cssText = [
         "position:absolute",
         "top:10px",
         "right:12px",
-        "width:36px",
+        "min-width:36px",
         "height:36px",
-        "padding:0",
+        "padding:0 14px",
         "border:1px solid rgba(255,255,255,0.45)",
-        "border-radius:50%",
+        "border-radius:18px",
         "background:rgba(0,0,0,0.55)",
         "color:#fff",
-        "font-size:24px",
+        "font-size:16px",
         "line-height:34px",
+        "white-space:nowrap",
         "cursor:pointer",
         "filter:none"
     ].join(";");
@@ -3098,7 +3118,7 @@ function openFirstTimeControlsPanel() {
     subtitle.style.cssText =
         "font-size:12px;color:#bbbbbb;margin-bottom:14px;";
 
-    function makeOption(mode, label, desc) {
+    function makeOption(mode, label, desc, key) {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.dataset.mode = mode;
@@ -3130,7 +3150,7 @@ function openFirstTimeControlsPanel() {
         ].join(";");
 
         const nameEl = document.createElement("div");
-        nameEl.textContent = label;
+        nameEl.textContent = label + (key ? " [" + key + "]" : "");
         nameEl.style.cssText = "font-weight:bold;font-size:15px;";
 
         const descEl = document.createElement("div");
@@ -3155,12 +3175,14 @@ function openFirstTimeControlsPanel() {
     const optScreen = makeOption(
         CONTROL_MODE_SCREEN,
         "Screen-relative",
-        "Push to a direction to move. Pushing opposite direction reverses. [recommended for mobile]"
+        "Push to a direction to move. Pushing opposite direction reverses. [recommended for mobile]",
+        "1"
     );
     const optObject = makeOption(
         CONTROL_MODE_OBJECT,
         "Object-relative",
-        "\u2191 = forward, \u2193 = reverse, \u2194 = turn, relative to your direction. [recommended for desktop]"
+        "\u2191 = forward, \u2193 = reverse, \u2194 = turn, relative to your direction. [recommended for desktop]",
+        "2"
     );
 
     const hint = document.createElement("div");
@@ -3287,6 +3309,202 @@ function sbHit(r, x, y) {
 }
 // <<< SB CONTROL MODE END
 
+// ============================================================
+// SHORTCUT LIST - the ONE source for the SPACE "Desktop controls" popup and for
+// Settings > Input > Keyboard shortcuts. Add / change a key here and both update.
+// rows: [keys, action]. Keys are context-only where the action says so.
+// ============================================================
+const SB_SHORTCUTS = [
+    { section: "Gameplay", rows: [
+        ["W / A / S / D", "Move"],
+        ["Arrow keys", "Move"],
+        ["Shift (hold)", "Slow speed"],
+        ["E", "Enter / Exit vehicle"],
+        ["F", "Interact"],
+        ["Tab", "Next Interact action"],
+        ["Q", "Punch"],
+        ["Z", "Surrender"],
+        ["J", "Join race"],
+        ["V", "Leave home"],
+        ["L", "Tow truck / Leave race"],
+        ["G", "Police siren"],
+        ["N", "Next navigation target"],
+        ["H", "Open / Close map"],
+        ["P", "Open / Close phone"],
+        ["Enter / Esc", "Confirm / Cancel (popups)"],
+        ["C", "Paint colour (dealership only)"],
+        ["Enter", "Continue (race results)"],
+        ["Space", "Open / Close this list"]
+    ] },
+    { section: "Map", rows: [
+        ["H / Esc", "Close map"],
+        ["O", "Control settings"],
+        ["1 / 2", "Screen / Object relative (panel open)"],
+        ["R", "Respawn"]
+    ] },
+    { section: "Phone", rows: [
+        ["P", "Open / Close phone"],
+        ["1", "Call"],
+        ["2", "Messages"],
+        ["A", "Ambulance (in Call)"],
+        ["Enter", "Accept race (Race Info)"],
+        ["X", "Close message"],
+        ["Esc", "Back / Close phone"]
+    ] },
+    { section: "Menus", rows: [
+        ["Enter", "Play game (title)"],
+        ["S", "Settings (title)"],
+        ["C", "Credits (title only)"],
+        ["Esc", "Skip intro / Back / Close"],
+        ["1 / 2", "Control mode (first-time panel)"],
+        ["Up / Down", "Select option (Settings)"],
+        ["Left / Right", "Adjust option (Settings)"],
+        ["Enter", "Apply option (Settings)"],
+        ["K", "Keyboard shortcuts (Settings)"],
+        ["PgUp PgDn Home End", "Scroll (Settings, Credits)"],
+        ["Tab", "Select link (Credits)"],
+        ["Enter", "Open link (Credits)"],
+        ["Up / Down", "Scroll (Credits)"]
+    ] }
+];
+
+// Flat rows for the canvas popup in settings.js (section titles are header rows).
+function sbShortcutsFlat() {
+    const out = [];
+    SB_SHORTCUTS.forEach(sec => {
+        out.push({ header: true, action: sec.section.toUpperCase(), keys: "" });
+        sec.rows.forEach(r => out.push({ action: r[1], keys: r[0] }));
+    });
+    return out;
+}
+
+// Fills the SPACE popup from SB_SHORTCUTS (called on load and every time it opens).
+function sbBuildDesktopControlsList() {
+    const list = document.getElementById('desktopControlsList');
+    if (!list) return;
+    list.textContent = '';
+    SB_SHORTCUTS.forEach(sec => {
+        const h = document.createElement('div');
+        h.className = 'control-section';
+        h.textContent = sec.section;
+        list.appendChild(h);
+        sec.rows.forEach(r => {
+            const row = document.createElement('div');
+            row.className = 'control-row';
+            const k = document.createElement('span');
+            k.textContent = r[0];
+            const a = document.createElement('span');
+            a.textContent = r[1];
+            row.appendChild(k);
+            row.appendChild(a);
+            list.appendChild(row);
+        });
+    });
+}
+document.addEventListener('DOMContentLoaded', sbBuildDesktopControlsList);
+
+// Open / close the SPACE popup (Space and Esc both use this).
+function sbSetDesktopControls(open) {
+    const modal = document.getElementById('desktopControlsModal');
+    if (!modal) return;
+    desktopControlsOpen = !!open;
+    if (desktopControlsOpen) {
+        sbBuildDesktopControlsList();
+        modal.style.display = 'flex';
+        const list = document.getElementById('desktopControlsList');
+        if (list) list.scrollTop = 0;
+        gameActive = false;
+    } else {
+        modal.style.display = 'none';
+        gameActive = true;
+    }
+}
+
+// Keys while the phone is open. Returns true when the key was used.
+//   1 Call, 2 Messages (home)   A Ambulance (Contacts)   Enter ACCEPT (Race Info)
+//   X close message             Esc = Back everywhere (home: closes the phone)
+function sbPhoneKey(e) {
+    const k = e.key || '';
+    const lk = k.length === 1 ? k.toLowerCase() : k;
+    const esc = k === 'Escape' || e.code === 'Escape';
+    const shown = id => {
+        const el = document.getElementById(id);
+        return !!el && getComputedStyle(el).display !== 'none';
+    };
+    const onCall = shown('phoneCallScreen');
+
+    if (esc) {
+        e.preventDefault();
+        if (onCall) cancelAmbulanceCall();
+        else if (phoneMessages.mode !== 'closed') closeMessagesApp();
+        else closePlayerPhone();
+        return true;
+    }
+    if (e.repeat) return false;
+
+    if (onCall) {
+        if (lk === 'a' && shown('ambulanceContactButton')) {
+            e.preventDefault();
+            callAmbulance();
+            return true;
+        }
+        return false;
+    }
+    if (phoneMessages.mode === 'closed') {            // phone home screen
+        if (k === '1') { e.preventDefault(); openAmbulanceCallScreen(); return true; }
+        if (k === '2') { e.preventDefault(); openMessagesApp(); return true; }
+        return false;
+    }
+    if (phoneMessages.mode === 'raceInfo') {
+        const accept = document.getElementById('phoneRaceInfoAccept');
+        if (k === 'Enter' && accept) {
+            e.preventDefault();
+            accept.dispatchEvent(new PointerEvent('pointerdown', {
+                bubbles: true, cancelable: true, pointerType: 'keyboard'
+            }));
+            return true;
+        }
+        return false;
+    }
+    if (phoneMessages.mode === 'message' && lk === 'x') {
+        e.preventDefault();
+        activatePhoneMessageClose();
+        return true;
+    }
+    return false;
+}
+
+// Keys while the full map is open. Returns true when the key was used.
+function sbMapKey(e) {
+    const k = e.key || '';
+    const lk = k.length === 1 ? k.toLowerCase() : k;
+    if (k === 'Escape' || e.code === 'Escape') {
+        e.preventDefault();
+        if (mapSettingsOpen) mapSettingsOpen = false;     // panel first, like BACK
+        else closeFullMap();
+        return true;
+    }
+    if (e.repeat) return false;
+    if (mapSettingsOpen) {
+        if (k === '1' || k === '2') {
+            e.preventDefault();
+            setControlMode(k === '1' ? CONTROL_MODE_SCREEN : CONTROL_MODE_OBJECT);
+            return true;
+        }
+        return false;
+    }
+    if (lk === 'o') {
+        e.preventDefault();
+        mapSettingsOpen = true;
+        return true;
+    }
+    if (lk === 'r' && typeof CanvasUI !== 'undefined' && CanvasUI.press('respawnBtn')) {
+        e.preventDefault();
+        return true;
+    }
+    return false;
+}
+
 window.addEventListener('keydown', e => {
     // Shift = slow stage. Re-synced from e.shiftKey on every key event so it
     // can never stay stuck.
@@ -3295,36 +3513,51 @@ window.addEventListener('keydown', e => {
     if (typeof startupFlowKey === 'function' && startupFlowKey(e)) return;
 // City montage: no key reaches the game.
     if (typeof cityMontageKey === 'function' && cityMontageKey(e)) return;
-// ESC = Close first-time control settings panel
-    if (e.key === 'Escape' || e.code === 'Escape') {
-        if (firstTimeControlsOpen) {
+// ---- Shared key helpers (the full list of shortcuts lives in SB_SHORTCUTS)
+    const kRaw = e.key || '';
+    const kLow = kRaw.length === 1 ? kRaw.toLowerCase() : kRaw;
+    const isEsc = kRaw === 'Escape' || e.code === 'Escape';
+    const plainKey = !e.ctrlKey && !e.metaKey && !e.altKey;
+
+    // First-time "Control settings" panel: Esc = close, 1 / 2 = choose a mode.
+    if (firstTimeControlsOpen) {
+        if (isEsc) {
             e.preventDefault();
             closeFirstTimeControlsPanel();
             return;
         }
+        if (plainKey && !e.repeat && (kRaw === '1' || kRaw === '2')) {
+            e.preventDefault();
+            setControlMode(kRaw === '1' ? CONTROL_MODE_SCREEN : CONTROL_MODE_OBJECT);
+            refreshFirstTimeControlsSelection();
+            return;
+        }
+        if (e.code === 'Space') e.preventDefault();
+        return;
     }
+
     // SPACE = Open / close desktop controls
     if (e.code === 'Space') {
         e.preventDefault();
+        sbSetDesktopControls(!desktopControlsOpen);
+        return;
+    }
 
-        // Don't interrupt the first-play control chooser.
-        if (firstTimeControlsOpen) return;
-
-        const desktopControlsModal =
-            document.getElementById('desktopControlsModal');
-
-        if (!desktopControlsModal) return;
-
-        desktopControlsOpen = !desktopControlsOpen;
-
-        if (desktopControlsOpen) {
-            desktopControlsModal.style.display = 'flex';
-            gameActive = false;
-        } else {
-            desktopControlsModal.style.display = 'none';
-            gameActive = true;
+    // Controls list open: Esc closes it, arrows scroll it, nothing reaches the game.
+    if (desktopControlsOpen) {
+        if (isEsc) {
+            e.preventDefault();
+            sbSetDesktopControls(false);
+            return;
         }
-
+        const ctlList = document.getElementById('desktopControlsList');
+        if (ctlList) {
+            const page = ctlList.clientHeight * 0.8;
+            const stepPx = ({ ArrowDown: 48, ArrowUp: -48, PageDown: page, PageUp: -page })[kRaw];
+            if (stepPx) { e.preventDefault(); ctlList.scrollTop += stepPx; }
+            else if (kRaw === 'Home') { e.preventDefault(); ctlList.scrollTop = 0; }
+            else if (kRaw === 'End') { e.preventDefault(); ctlList.scrollTop = ctlList.scrollHeight; }
+        }
         return;
     }
 
@@ -3340,6 +3573,33 @@ if (e.key === 'h' || e.key === 'H') {
     return;
 }
 
+    // ---- Confirm panels (repair / tow / dealership): Enter = confirm, Esc = cancel, C = paint colour
+    if (plainKey && !e.repeat && typeof CanvasUI !== 'undefined' && CanvasUI.isDialogOpen()) {
+        const dlgAct = isEsc ? 'cancel' : (kRaw === 'Enter' ? 'confirm' : (kLow === 'c' ? 'swatch' : null));
+        if (dlgAct && CanvasUI.dialogKey(dlgAct)) {
+            e.preventDefault();
+            return;
+        }
+    }
+
+    // ---- Race result popup: Enter = CONTINUE
+    if (plainKey && !e.repeat && kRaw === 'Enter') {
+        const raceContinue = document.getElementById('raceFinishContinue');
+        if (raceContinue) {
+            e.preventDefault();
+            raceContinue.dispatchEvent(new PointerEvent('pointerdown', {
+                bubbles: true, cancelable: true, pointerType: 'keyboard'
+            }));
+            return;
+        }
+    }
+
+    // ---- Phone: 1 Call, 2 Messages, A Ambulance, Enter Accept, X close message, Esc back
+    if (playerPhoneOpen && plainKey && sbPhoneKey(e)) return;
+
+    // ---- Full map: Esc close, O settings gear, 1 / 2 control mode, R respawn
+    if (showFullMap && !fullMapAnimating && plainKey && sbMapKey(e)) return;
+
 if (!gameActive) return;
 
 const mappedKey = keyboardKeyMap[e.key];
@@ -3348,6 +3608,29 @@ if (mappedKey) {
     e.preventDefault();
     activeMoves[mappedKey] = true;
     return;
+}
+
+// ---- HUD button shortcuts: Tab next Interact action, Q Punch, Z Surrender, J Join race,
+//      V Leave home, N next navigation target.
+if (plainKey) {
+    if (kRaw === 'Tab') {
+        e.preventDefault();
+        if (!e.repeat && typeof CanvasUI !== 'undefined') CanvasUI.cycleInteract();
+        return;
+    }
+    const hudKeyMap = { q: 'punchBtn', z: 'surrenderBtn', j: 'raceJoinButton', v: 'leaveHomeBtn' };
+    if (hudKeyMap[kLow]) {
+        e.preventDefault();
+        if (!e.repeat && typeof CanvasUI !== 'undefined') CanvasUI.press(hudKeyMap[kLow]);
+        return;
+    }
+    if (kLow === 'n') {
+        e.preventDefault();
+        if (!e.repeat && typeof navigationManager !== 'undefined' && navigationManager.handleKey) {
+            navigationManager.handleKey();
+        }
+        return;
+    }
 }
 
 // E = Enter / Exit vehicle
@@ -3395,18 +3678,6 @@ if (e.key === 'p' || e.key === 'P') {
     togglePlayerPhone();
     return;
 }
-
-    // X = Dismiss the visible race invitation (same action as its x button).
-    // Does nothing (and swallows nothing) when no invitation is visible.
-    if (e.key === 'x' || e.key === 'X') {
-        if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-        const xt = e.target;
-        if (xt && (xt.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(xt.tagName))) return;
-        if (!isRaceInvitationVisible()) return;
-        e.preventDefault();
-        activatePhoneMessageClose();
-        return;
-    }
 
     // F = Main interaction buttons only
     if (e.key === 'f' || e.key === 'F') {

@@ -1271,6 +1271,14 @@ class NavigationManager {
         return true;
     }
 
+    // N key: same as tapping the arrow (cycles the owner). Returns true when used.
+    handleKey() {
+        if (!this.visible) return false;
+        if (typeof playerPhoneOpen !== "undefined" && playerPhoneOpen) return false;
+        this.cycle();
+        return true;
+    }
+
     // Screen-space arrow (HUD transform active). The world is drawn
     // rotated by -camera.angle, so the arrow uses
     // (world bearing - camera.angle).
@@ -1340,6 +1348,17 @@ class NavigationManager {
         ctx.fill();
         ctx.stroke();
 
+        ctx.restore();
+
+        // Key hint under the arrow: N cycles the target.
+        ctx.save();
+        ctx.font = "bold 10px Arial";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#ffffff";
+        ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
+        ctx.shadowBlur = 3;
+        ctx.fillText("[N]", cx, cy + s + 18);
         ctx.restore();
 
         // Temporary owner label under the arrow.
@@ -3341,7 +3360,7 @@ class RaceEventsManager {
                     cursor:pointer;
                 "
             >
-                CONTINUE
+                CONTINUE [Enter]
             </button>
         `;
 

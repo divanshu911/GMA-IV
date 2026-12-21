@@ -169,6 +169,7 @@ const CanvasUI = (function () {
         b.isCanvasButton = true;
         b.kind = opts.kind || 'text';          // 'icon' | 'text' | 'swatch'
         b.label = opts.label || '';
+        b.keyHint = opts.key || '';            // keyboard shortcut shown on the button, e.g. 'Z' -> "SURRENDER [Z]"
         b.place = opts.place || null;          // (w, h) -> {x, y}
         b.variant = opts.variant || 'default'; // 'default' | 'danger' | 'invite'
         b.variantWhen = opts.variantWhen || null; // optional (btn) => variant name
@@ -213,6 +214,11 @@ const CanvasUI = (function () {
             offsetHeight: { get() { return Math.round(this.rect().h); } }
         });
 
+        // Label as drawn: the live label (gameplay code changes it) + the fixed key hint.
+        b.shownLabel = function () {
+            return this.kind === 'text' && this.keyHint ? this.label + ' [' + this.keyHint + ']' : this.label;
+        };
+
         b.size = function () {
             if (this.kind === 'icon') return { w: THEME.iconSize, h: THEME.iconSize };
             if (this.kind === 'action') return { w: SLOT_D, h: SLOT_D };
@@ -220,7 +226,7 @@ const CanvasUI = (function () {
             const font = this.fontOverride || THEME.font;
             const padX = this.padX !== undefined ? this.padX : THEME.pillPadX;
             const minW = this.minW !== undefined ? this.minW : THEME.pillMinW;
-            const tw = measure(this.label, font);
+            const tw = measure(this.shownLabel(), font);
             return {
                 w: this.fixedW || Math.max(minW, Math.ceil(tw) + padX * 2),
                 h: this.fixedH || THEME.pillH
@@ -297,12 +303,12 @@ const CanvasUI = (function () {
         });
 
         (cfg.buttons || []).forEach(bc => {
-            const b = createButton(bc.id, { kind: 'text', label: bc.label, variant: bc.variant, parent: d });
+            const b = createButton(bc.id, { kind: 'text', label: bc.label, variant: bc.variant, parent: d, key: bc.key });
             d.buttons.push(b);
         });
 
         if (cfg.swatch) {
-            const sw = createButton(cfg.swatch.id, { kind: 'swatch', label: '', parent: d });
+            const sw = createButton(cfg.swatch.id, { kind: 'swatch', label: '', parent: d, key: cfg.swatch.key });
             d.swatchBtn = sw;
         }
 
@@ -341,7 +347,7 @@ const CanvasUI = (function () {
             // Children
             const n = this.buttons.length;
             const bGap = 10;
-            const bw = Math.min(124, Math.floor((innerW - bGap * (n - 1)) / Math.max(1, n)));
+            const bw = Math.min(150, Math.floor((innerW - bGap * (n - 1)) / Math.max(1, n)));
             const totalBW = bw * n + bGap * (n - 1);
             let bx = px + (panelW - totalBW) / 2;
             this.buttons.forEach(b => {
@@ -417,6 +423,27 @@ const CanvasUI = (function () {
         return a;
     }
 
+    // Small key cap ("Q", "Tab") whose RIGHT edge is at rx, vertically centred on cy.
+    function drawKeycap(ctx, text, rx, cy, alpha) {
+        if (!text) return;
+        ctx.save();
+        ctx.globalAlpha = alpha === undefined ? 1 : alpha;
+        ctx.shadowColor = 'transparent';
+        ctx.font = 'bold 10px Arial, Helvetica, sans-serif';
+        const w = Math.max(16, Math.ceil(measure(text, ctx.font)) + 10), h = 16;
+        rr(ctx, rx - w, cy - h / 2, w, h, 4);
+        ctx.fillStyle = 'rgba(0,0,0,0.70)';
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(255,255,255,0.70)';
+        ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, rx - w / 2, cy + 0.5);
+        ctx.restore();
+    }
+
     // Action-zone slot: round, always drawn; greyed out when unavailable.
     function drawSlot(ctx, b, state) {
         const r = b.rect();
@@ -454,6 +481,7 @@ const CanvasUI = (function () {
         ctx.fillText(b.slotLabel || '', cx, cy + 14);
         try { ctx.letterSpacing = '0px'; } catch (e) { }
         ctx.restore();
+        drawKeycap(ctx, b.keyHint, cx - r.w / 2 - 4, cy, on ? 0.95 : 0.5);   // key cap on the left of the circle
     }
 
     // Small count badge on INTERACT when several interactions are in range.
@@ -474,6 +502,7 @@ const CanvasUI = (function () {
         ctx.textBaseline = 'middle';
         ctx.fillText(b.label, cx, cy + 0.5);
         ctx.restore();
+        drawKeycap(ctx, b.keyHint, cx - r.w / 2 - 3, cy, 0.95);
     }
 
     function drawButton(ctx, b, state) {
@@ -527,9 +556,16 @@ const CanvasUI = (function () {
             ctx.strokeStyle = 'rgba(255,255,255,0.55)';
             ctx.stroke();
         } else {
-            ctx.font = b.fontOverride || THEME.font;
+            const text = b.shownLabel ? b.shownLabel() : b.label;
+            let fnt = b.fontOverride || THEME.font;
+            const needW = measure(text, fnt) + text.length * 0.6;
+            if (needW > w - 8) {                       // never let "LABEL [KEY]" overflow its button
+                const mm = /(\d+(?:\.\d+)?)px/.exec(fnt);
+                if (mm) fnt = fnt.replace(mm[0], Math.max(8, parseFloat(mm[1]) * (w - 8) / needW).toFixed(1) + 'px');
+            }
+            ctx.font = fnt;
             try { ctx.letterSpacing = '0.6px'; } catch (e) { }
-            ctx.fillText(b.label, x + w / 2, y + h / 2 + 0.5);
+            ctx.fillText(text, x + w / 2, y + h / 2 + 0.5);
             try { ctx.letterSpacing = '0px'; } catch (e) { }
         }
         ctx.restore();
@@ -566,7 +602,7 @@ const CanvasUI = (function () {
                 ctx.fillStyle = THEME.textDim;
                 ctx.textAlign = 'left';
                 ctx.textBaseline = 'middle';
-                ctx.fillText(c.swatch.label || 'PAINT COLOR', box.x + box.padX, box.y + r.y + r.h / 2);
+                ctx.fillText((c.swatch.label || 'PAINT COLOR') + (c.swatch.key ? ' [' + c.swatch.key + ']' : ''), box.x + box.padX, box.y + r.y + r.h / 2);
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'top';
             }
@@ -802,7 +838,7 @@ const CanvasUI = (function () {
     const SPECIAL_IDS = ['surrenderBtn', 'raceJoinButton', 'leaveHomeBtn', 'towTruckBtn'];
     const VEHICLE_IDS = ['sirenBtn'];     // future: horn, indicators, lights...
 
-    const COL = { x: 20, pad: 4, btnW: 100, btnH: 26, gap: 5, belowCard: 6, fadeSec: 0.15, glide: 0.09 };
+    const COL = { x: 20, pad: 4, btnW: 120, btnH: 26, gap: 5, belowCard: 6, fadeSec: 0.15, glide: 0.09 };
     const VBAR = { right: W - 8, y: 172, pad: 4, gap: 4 };
     const CARD_BOTTOM_FALLBACK = 101;     // MONEY_HUD.y + MONEY_HUD.h
 
@@ -834,6 +870,41 @@ const CanvasUI = (function () {
         const i = st.cands.indexOf(st.sel);
         st.sel = st.cands[(i + 1) % st.cands.length];
         st.manual = true;
+    }
+
+    // Keyboard version of tapping a HUD button (also works for the virtual facades such
+    // as punchBtn). Does exactly what a tap does: press, then release inside.
+    function pressButton(id) {
+        const b = registry.get(id);
+        if (!b || !b.isCanvasButton) return false;
+        if (!b.isVisible || b.disabled) return false;
+        if (b.style.pointerEvents === 'none') return false;
+        const o = parseFloat(b.style.opacity);
+        if (!isNaN(o) && o <= 0) return false;
+        fire(b, 'pointerdown', makeEvent('pointerdown', b, { pointerType: 'keyboard' }));
+        fire(b, 'click', makeEvent('click', b, { pointerType: 'keyboard' }));
+        return true;
+    }
+
+    function openDialogNow() {
+        for (let i = dialogs.length - 1; i >= 0; i--) if (dialogs[i].isVisible) return dialogs[i];
+        return null;
+    }
+
+    // Enter / Esc / C inside a confirm panel: 'confirm' = first button, 'cancel' = last
+    // button, 'swatch' = paint colour. Returns true when a key was consumed.
+    function dialogKey(action) {
+        const d = openDialogNow();
+        if (!d) return false;
+        let b = null;
+        if (action === 'confirm') b = d.buttons[0];
+        else if (action === 'cancel') b = d.buttons[d.buttons.length - 1];
+        else if (action === 'swatch') b = d.swatchBtn;
+        if (!b) return false;
+        if (!b.isVisible || b.disabled) return true;
+        fire(b, 'pointerdown', makeEvent('pointerdown', b, { pointerType: 'keyboard' }));
+        fire(b, 'click', makeEvent('click', b, { pointerType: 'keyboard' }));
+        return true;
     }
 
     // F key: run exactly what the INTERACT slot currently shows.
@@ -975,6 +1046,10 @@ const CanvasUI = (function () {
         for (let i = 0; i < dialogs.length; i++) {
             if (dialogs[i].isVisible) drawDialog(ctx, dialogs[i], hoverBtn);
         }
+        // Minimap opens the full map with H: show the key under it (gameplay only).
+        if (uiGateOpen(null) && typeof gameActive !== 'undefined' && gameActive) {
+            drawKeycap(ctx, 'H', ctx.canvas.width - 64 - 18 + 8, 82 + 64 + 10, 0.9);
+        }
         ctx.restore();
 
         const cursor = hoverBtn ? 'pointer' : '';
@@ -1006,7 +1081,10 @@ const CanvasUI = (function () {
             });
             return slot;
         });
-        const badge = createButton('actionInteractCycle', { kind: 'badge', group: 'slot', circle: true, hitSlop: 6, hideInCutscene: true });
+        registry.get('actionPunch').keyHint = 'Q';
+        registry.get('actionEnterExit').keyHint = 'E';
+        registry.get('actionInteract').keyHint = 'F';
+        const badge = createButton('actionInteractCycle', { kind: 'badge', group: 'slot', circle: true, hitSlop: 6, hideInCutscene: true, key: 'Tab' });
         badge.addEventListener('click', cycleInteract);
 
         // --- Facades whose handlers/visibility logic gameplay code owns.
@@ -1028,56 +1106,56 @@ const CanvasUI = (function () {
         // SPECIAL ACTIONS column (compact, same size for all).
         const sp = { kind: 'text', group: 'special', font: 'bold 11px Arial, Helvetica, sans-serif',
                      fixedW: COL.btnW, h: COL.btnH, hitSlop: 2 };
-        createButton('surrenderBtn', Object.assign({ label: 'SURRENDER', variant: 'danger' }, sp));
-        createButton('raceJoinButton', Object.assign({ label: 'JOIN RACE', variant: 'invite' }, sp));
-        createButton('leaveHomeBtn', Object.assign({ label: 'LEAVE HOME', variant: 'danger', hideInCutscene: true }, sp));
+        createButton('surrenderBtn', Object.assign({ label: 'SURRENDER', variant: 'danger', key: 'Z' }, sp));
+        createButton('raceJoinButton', Object.assign({ label: 'JOIN RACE', variant: 'invite', key: 'J' }, sp));
+        createButton('leaveHomeBtn', Object.assign({ label: 'LEAVE HOME', variant: 'danger', hideInCutscene: true, key: 'V' }, sp));
         createButton('towTruckBtn', Object.assign({
-            label: 'TOW ($250)',
+            label: 'TOW ($250)', key: 'L',
             // Same button becomes LEAVE RACE during a race: dangerous action look.
             variantWhen: b => (b.label === 'LEAVE RACE' ? 'danger' : 'default')
         }, sp));
 
         // VEHICLE CONTROLS bar (only while the player is in a vehicle).
         createButton('sirenBtn', {
-            kind: 'text', label: '🚨 SIREN: OFF', group: 'vehicle',
+            kind: 'text', label: '🚨 SIREN: OFF', group: 'vehicle', key: 'G',
             font: 'bold 11px Arial, Helvetica, sans-serif', padX: 8, minW: 0, h: 22, hitSlop: 10,
             visibleWhen: () => typeof playerCar !== 'undefined' && !!playerCar
         });
 
         // --- full-map respawn (separate full-screen flow, intentionally not part of the HUD layout) ---
         createButton('respawnBtn', {
-            kind: 'text', label: 'RESPAWN', hideInCutscene: true,
+            kind: 'text', label: 'RESPAWN', hideInCutscene: true, key: 'R',
             place: (w, h) => ({ x: (W - w) / 2, y: H - 12 - h })
         });
 
         // --- confirm panels (buttons are registered by the dialogs) ---
         createDialog('repairModal', {
-            title: 'CONFIRM?', width: 250, centerYPct: 0.30,
+            title: 'CONFIRM?', width: 290, centerYPct: 0.30,
             lines: [{ id: 'repairModalText', text: '', font: '12px Arial, Helvetica, sans-serif', color: '#d5dae0', lineHeight: 16 }],
             buttons: [
-                { id: 'confirmRepairBtn', label: 'CONFIRM' },
-                { id: 'cancelRepairBtn', label: 'CANCEL' }
+                { id: 'confirmRepairBtn', label: 'CONFIRM', key: 'Enter' },
+                { id: 'cancelRepairBtn', label: 'CANCEL', key: 'Esc' }
             ]
         });
         createDialog('towModal', {
-            title: 'TOW TRUCK', width: 270, centerYPct: 0.30,
+            title: 'TOW TRUCK', width: 340, centerYPct: 0.30,
             lines: [{ id: 'towModalText', text: 'Tow your vehicle to the Repair Garage for $250?', font: '12px Arial, Helvetica, sans-serif', color: '#d5dae0', lineHeight: 16 }],
             buttons: [
-                { id: 'confirmTowBtn', label: 'CONFIRM ($250)' },
-                { id: 'cancelTowBtn', label: 'CANCEL' }
+                { id: 'confirmTowBtn', label: 'CONFIRM ($250)', key: 'Enter' },
+                { id: 'cancelTowBtn', label: 'CANCEL', key: 'Esc' }
             ]
         });
         createDialog('dealershipPanel', {
-            width: 250, centerYPct: 0.5, hideInCutscene: true,
+            width: 290, centerYPct: 0.5, hideInCutscene: true,
             lines: [
                 { id: 'carPanelName', text: 'Car Name', font: 'bold 16px Arial, Helvetica, sans-serif', color: THEME.text, lineHeight: 20, gap: 4 },
                 { id: 'carPanelPrice', text: '$0', font: 'bold 15px Arial, Helvetica, sans-serif', color: '#e9edf1', lineHeight: 19, gap: 4 },
                 { id: 'carPanelStats', text: '', font: '12px Arial, Helvetica, sans-serif', color: THEME.textDim, lineHeight: 16, gap: 10 }
             ],
-            swatch: { id: 'carColorSwatch', label: 'PAINT COLOR' },
+            swatch: { id: 'carColorSwatch', label: 'PAINT COLOR', key: 'C' },
             buttons: [
-                { id: 'buyCarBtn', label: 'BUY' },
-                { id: 'closePanelBtn', label: 'CANCEL' }
+                { id: 'buyCarBtn', label: 'BUY', key: 'Enter' },
+                { id: 'closePanelBtn', label: 'CANCEL', key: 'Esc' }
             ]
         });
     }
@@ -1117,7 +1195,8 @@ const CanvasUI = (function () {
     function drawControl(ctx, spec, state) {
         const rect = { x: spec.x, y: spec.y, w: spec.w, h: spec.h };
         const b = {
-            kind: 'text', label: spec.label || '', variant: spec.variant || 'default',
+            kind: 'text', label: spec.label || '', keyHint: spec.key || '', variant: spec.variant || 'default',
+            shownLabel() { return this.keyHint ? this.label + ' [' + this.keyHint + ']' : this.label; },
             variantWhen: null, accent: null, dimmed: false, disabled: !!spec.disabled,
             fontOverride: spec.font || null, _fade: 1,
             style: { opacity: spec.opacity === undefined ? '' : String(spec.opacity) },
@@ -1141,6 +1220,12 @@ const CanvasUI = (function () {
         hitTest: hitTest,
         // F key: trigger whatever the INTERACT slot currently shows.
         triggerInteract: triggerInteract,
+        // Tab key: switch to the next available INTERACT action (same as the count badge).
+        cycleInteract: cycleInteract,
+        // Keyboard presses for HUD buttons / confirm panels (see important.js keydown).
+        press: pressButton,
+        isDialogOpen: () => !!openDialogNow(),
+        dialogKey: dialogKey,
         // Read-only layout snapshot (used by the layout tests).
         debugLayout: () => ({
             panels: JSON.parse(JSON.stringify(hudPanels)),

@@ -152,7 +152,8 @@ html.sb-portrait #gameCanvas {
 }
 
 .desktop-controls-close {
-  margin-top: 22px;
+  flex: 0 0 auto;
+  margin-top: 16px;
   text-align: center;
   font-size: 14px;
   color: #bbbbbb;
@@ -865,4 +866,51 @@ html.sb-portrait #gameCanvas {
     letter-spacing: 1.5px;
     color: #f1c40f;
     text-align: center;
+}
+
+
+/* ---- SPACE controls popup: tall list scrolls inside the box ---- */
+#desktopControlsBox {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-height: 88vh;
+}
+
+#desktopControlsBox h2 {
+  flex: 0 0 auto;
+}
+
+#desktopControlsList {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 10px;
+  scrollbar-width: thin;
+}
+
+.control-section {
+  margin: 18px 0 2px;
+  font-size: 13px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #ffffff;
+  border-bottom: 2px solid #f1c40f;
+  padding-bottom: 4px;
+}
+
+.control-section:first-child {
+  margin-top: 0;
+}
+
+/* phone key hints: keep the small buttons readable */
+#phoneCutsceneMessageClose {
+  width: auto;
+  min-width: 28px;
+  padding: 0 9px;
+  border-radius: 14px;
+  font-size: 13px;
+  white-space: nowrap;
 }

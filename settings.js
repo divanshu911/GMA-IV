@@ -90,7 +90,7 @@
         {
             id: "input", title: "Input", rows: [
                 { id: "joystickSensitivity", type: "slider", label: "Joystick sensitivity", min: 0, max: 100, step: 1, def: 50 },
-                { id: "keyboardShortcuts", type: "button", label: "Keyboard shortcuts", buttonLabel: "VIEW", action: "shortcuts" },
+                { id: "keyboardShortcuts", type: "button", label: "Keyboard shortcuts", buttonLabel: "VIEW", keyHint: "K", action: "shortcuts" },
                 {
                     id: "controlMode", type: "choice", label: "Controls mode", def: "screen",
                     options: [{ value: "screen", label: "Screen relative" }, { value: "object", label: "Object relative" }]
@@ -115,13 +115,10 @@
         }
     ];
 
-    // Placeholder list shown by "Keyboard shortcuts". Add real entries here
-    // (or GameSettings.shortcuts.push(...)); the popup lists and scrolls them.
-    var SHORTCUTS = [
-        { action: "Move", keys: "WASD" },
-        { action: "Interact", keys: "E" },
-        { action: "Pause", keys: "Esc" }
-    ];
+    // List shown by "Keyboard shortcuts" (rows with header:true are section titles).
+    // Built from the ONE shared list in important.js (SB_SHORTCUTS), the same list
+    // that fills the SPACE popup, so the two can never disagree.
+    var SHORTCUTS = (typeof sbShortcutsFlat === "function") ? sbShortcutsFlat() : [];
 
     // Named actions for "button" rows.
     var ACTIONS = {
@@ -228,6 +225,7 @@
         lastT: 0, openedAt: 0,
         layout: null,
         hoverCtl: null, backHover: false, closeHover: false,
+        focus: -1, kbd: false,           // keyboard focus: index into layout.ctls
         prevTouchAction: "", listeners: []
     };
     var P = {                            // the one pointer being tracked
@@ -587,14 +585,39 @@
             var ctl = L.ctls[k], r = ctl.rect;
             var ry = r.y - sc;
             if (ry + r.h < -6 || ry > h + 6) continue;
-            if (ctl.type === "slider") { drawSlider(c, ctl, ry, u); continue; }
+            if (ctl.type === "slider") { drawSlider(c, ctl, ry, u); drawFocusRing(c, k, r, ry); continue; }
             var on, label, variant = "default";
             if (ctl.type === "toggle") { on = !!V[ctl.row.id]; label = on ? "ON" : "OFF"; if (on) variant = "selected"; }
             else if (ctl.type === "option") { label = ctl.label; if (V[ctl.row.id] === ctl.value) variant = "selected"; }
-            else { label = ctl.row.buttonLabel || "OPEN"; }
+            else { label = ctl.row.buttonLabel || "OPEN"; if (ctl.row.keyHint) label += " [" + ctl.row.keyHint + "]"; }
             CanvasUI.drawControl(c, { x: r.x, y: ry, w: r.w, h: r.h, label: label, variant: variant },
                 stateOf({ kind: "ctl", ctl: ctl }));
+            drawFocusRing(c, k, r, ry);
         }
+    }
+
+    // Amber outline on the control that the keyboard (arrow keys) has selected.
+    function drawFocusRing(c, k, r, ry) {
+        if (!S.kbd || S.modal || S.focus !== k) return;
+        c.save();
+        c.strokeStyle = C_AMBER;
+        c.lineWidth = 2;
+        c.strokeRect(r.x - 3, ry - 3, r.w + 6, r.h + 6);
+        c.restore();
+    }
+
+    // Key legend in the bottom bar, right of the BACK button.
+    function drawKeyHints(c, w) {
+        var br = backRect();
+        var maxW = w - (br.x + br.w + 16) - br.x;
+        if (maxW < 60) return;
+        c.save();
+        c.font = "600 10px " + FONT;
+        c.textAlign = "right";
+        c.textBaseline = "middle";
+        c.fillStyle = C_MUTED;
+        c.fillText("\u2191\u2193 Select   \u2190\u2192 Adjust   Enter Apply   K Shortcuts   PgUp/PgDn Scroll", w - br.x, br.y + br.h / 2, maxW);
+        c.restore();
     }
 
     function drawScrollbar(c, w, h, L, u) {
@@ -656,21 +679,31 @@
             var ry = M.list.y + i * M.rowH - sc;
             if (ry + M.rowH < M.list.y - 2 || ry > M.list.y + M.list.h + 2) continue;
             var cy = ry + M.rowH / 2;
-            c.font = "500 14px " + FONT;
-            c.fillStyle = C_TEXT;
-            c.textAlign = "left";
-            c.fillText(md.rows[i].action, M.list.x, cy);
-            c.font = "800 12px " + FONT;
-            c.fillStyle = C_AMBER;
-            c.textAlign = "right";
-            c.fillText(md.rows[i].keys, M.list.x + M.list.w, cy);
+            var rw = md.rows[i];
+            if (rw.header) {
+                c.font = "800 12px " + FONT;
+                c.fillStyle = C_AMBER;
+                c.textAlign = "left";
+                drawSpaced(c, rw.action, M.list.x, cy, 2);
+            } else {
+                c.font = "800 12px " + FONT;
+                var kw = c.measureText(rw.keys).width;
+                c.font = "500 14px " + FONT;
+                c.fillStyle = C_TEXT;
+                c.textAlign = "left";
+                c.fillText(rw.action, M.list.x, cy, Math.max(60, M.list.w - kw - 14));
+                c.font = "800 12px " + FONT;
+                c.fillStyle = C_AMBER;
+                c.textAlign = "right";
+                c.fillText(rw.keys, M.list.x + M.list.w, cy);
+            }
             c.fillStyle = "rgba(255, 255, 255, 0.06)";
             c.fillRect(M.list.x, ry + M.rowH - 1, M.list.w, 1);
         }
         c.restore();
         c.textAlign = "left";
 
-        CanvasUI.drawControl(c, { x: M.close.x, y: M.close.y, w: M.close.w, h: M.close.h, label: "CLOSE" },
+        CanvasUI.drawControl(c, { x: M.close.x, y: M.close.y, w: M.close.w, h: M.close.h, label: "CLOSE [ESC]" },
             (P.id !== null && P.mode === "undecided" && P.inside && P.hit && P.hit.kind === "close") ? "pressed"
                 : (S.closeHover && P.id === null ? "hover" : "normal"));
     }
@@ -712,6 +745,7 @@
 
         drawScrollbar(c, w, h, L, u);
         drawBack(c);
+        drawKeyHints(c, w);
         if (S.modal) drawModal(c, w, h);
 
         c.restore();
@@ -850,17 +884,101 @@
         clampHolder(hd);
     }
 
+    // ---- keyboard navigation of the page ----
+    // Up / Down = previous / next row, Left / Right = adjust slider, switch ON/OFF or move
+    // between the options of a row, Enter = press, K = keyboard shortcuts popup,
+    // PgUp / PgDn / Home / End = scroll, Esc = back.
+    function ctlGroups() {                    // control indexes grouped by settings row
+        var L = S.layout.ctls, groups = [], last = null;
+        for (var i = 0; i < L.length; i++) {
+            if (L[i].row !== last) { groups.push([]); last = L[i].row; }
+            groups[groups.length - 1].push(i);
+        }
+        return groups;
+    }
+
+    function revealFocus() {                  // scroll the page so the focused control is visible
+        var L = S.layout;
+        if (!L || S.focus < 0 || !L.ctls[S.focus]) return;
+        var r = L.ctls[S.focus].rect, u = L.u, hd = S.main;
+        var top = 14 * u, bottom = L.backTop - 12 * u;
+        if (r.y - hd.scroll < top) hd.scroll = r.y - top;
+        else if (r.y + r.h - hd.scroll > bottom) hd.scroll = r.y + r.h - bottom;
+        hd.vel = 0;
+        clampHolder(hd);
+    }
+
+    function moveFocus(dir) {                 // dir: +1 = next row, -1 = previous row
+        ensureLayout();
+        var L = S.layout.ctls, n = L.length;
+        if (!n) return;
+        S.kbd = true;
+        if (S.focus < 0 || S.focus >= n) { S.focus = dir > 0 ? 0 : n - 1; revealFocus(); return; }
+        var groups = ctlGroups(), gi = 0, g, k;
+        for (g = 0; g < groups.length; g++) if (groups[g].indexOf(S.focus) >= 0) gi = g;
+        gi = Math.max(0, Math.min(groups.length - 1, gi + dir));
+        var grp = groups[gi], pick = grp[0];
+        for (k = 0; k < grp.length; k++) {
+            var c = L[grp[k]];
+            if (c.type === "option" && V[c.row.id] === c.value) pick = grp[k];   // land on the selected option
+        }
+        S.focus = pick;
+        revealFocus();
+    }
+
+    function adjustFocus(dir, fine) {         // dir: +1 = right, -1 = left
+        ensureLayout();
+        var L = S.layout.ctls;
+        S.kbd = true;
+        if (S.focus < 0 || S.focus >= L.length) { S.focus = 0; revealFocus(); return; }
+        var ctl = L[S.focus], row = ctl.row;
+        if (ctl.type === "slider") {
+            setValue(row, V[row.id] + dir * (row.step || 1) * (fine ? 1 : 5));
+            save();
+        } else if (ctl.type === "toggle") {
+            setValue(row, dir > 0);
+            save();
+        } else if (ctl.type === "option") {
+            var groups = ctlGroups(), grp = null;
+            for (var g = 0; g < groups.length; g++) if (groups[g].indexOf(S.focus) >= 0) grp = groups[g];
+            if (grp) {
+                var np = grp.indexOf(S.focus) + dir;
+                if (np >= 0 && np < grp.length) S.focus = grp[np];
+            }
+        }
+    }
+
+    function applyFocus() {                   // Enter
+        ensureLayout();
+        var L = S.layout.ctls;
+        if (S.focus < 0 || S.focus >= L.length) return;
+        S.kbd = true;
+        var ctl = L[S.focus];
+        if (ctl.type === "slider") return;     // sliders use Left / Right
+        activate({ kind: "ctl", ctl: ctl }, null);
+    }
+
     function onKeyDown(e) {
         if (e.ctrlKey || e.metaKey || e.altKey) return;             // browser shortcuts still work
         stop(e);
-        if (e.key === "Escape" || e.code === "Escape") { if (S.modal) closeList(); else close(); return; }
+        var key = e.key;
+        if (key === "Escape" || e.code === "Escape") { if (S.modal) closeList(); else close(); return; }
         var h = GAME_HEIGHT, step = 0, hd = curHolder();
-        if (e.key === "ArrowDown") step = 48;
-        else if (e.key === "ArrowUp") step = -48;
-        else if (e.key === "PageDown") step = h * 0.8;
-        else if (e.key === "PageUp") step = -h * 0.8;
-        else if (e.key === "Home") { hd.scroll = hd.min; hd.vel = 0; return; }
-        else if (e.key === "End") { hd.scroll = hd.max; hd.vel = 0; return; }
+        if (!S.modal) {
+            if (key === "ArrowDown") { moveFocus(1); return; }
+            if (key === "ArrowUp") { moveFocus(-1); return; }
+            if (key === "ArrowRight") { adjustFocus(1, e.shiftKey); return; }
+            if (key === "ArrowLeft") { adjustFocus(-1, e.shiftKey); return; }
+            if (key === "Enter") { if (!e.repeat) applyFocus(); return; }
+            if ((key === "k" || key === "K") && !e.repeat) { if (ACTIONS.shortcuts) ACTIONS.shortcuts(); return; }
+        } else {                                                    // shortcuts popup: arrows scroll it
+            if (key === "ArrowDown") step = 48;
+            else if (key === "ArrowUp") step = -48;
+        }
+        if (key === "PageDown") step = h * 0.8;
+        else if (key === "PageUp") step = -h * 0.8;
+        else if (key === "Home") { hd.scroll = hd.min; hd.vel = 0; return; }
+        else if (key === "End") { hd.scroll = hd.max; hd.vel = 0; return; }
         if (step) { hd.scroll += step; hd.vel = 0; clampHolder(hd); }
     }
 
@@ -901,6 +1019,7 @@
         load();                                                      // saved values (or defaults) every time it opens
 
         S.layout = null; S.modal = null;
+        S.focus = -1; S.kbd = false;
         S.main = holder();
         P.id = null; P.hit = null; P.inside = false; P.mode = "none";
         S.hoverHit = null; S.backHover = false; S.closeHover = false;

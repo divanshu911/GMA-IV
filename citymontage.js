@@ -509,8 +509,8 @@ function cmCreateSkip(m) {
     const b = document.createElement("button");
     b.type = "button";
     b.id = "cityMontageSkip";
-    b.textContent = "SKIP \u25B8\u25B8";
-    b.setAttribute("aria-label", "Skip the city montage");
+    b.textContent = "SKIP \u25B8\u25B8 [Esc]";
+    b.setAttribute("aria-label", "Skip the city montage (Escape)");
     // Hidden until CM_SKIP_REVEAL_SEC; reveal is driven by montage time in updateCityMontage.
     b.style.cssText = [
         "position:fixed",
@@ -819,6 +819,12 @@ function cityMontageKey(e) {
     if (!cityMontageActive || !cityMontage) return false;
     if (e.ctrlKey || e.metaKey || e.altKey) return true;       // browser shortcuts still work
     if (e.code === "Space" || (e.key && e.key.indexOf("Arrow") === 0)) e.preventDefault();
+    // Esc = SKIP (only once the SKIP button has appeared, same as tapping it).
+    if ((e.key === "Escape" || e.code === "Escape") && !e.repeat) {
+        e.preventDefault();
+        const m = cityMontage;
+        if (m && m.ui && m.ui.skipRevealed) cmSkip(m);
+    }
     return true;
 }
 
