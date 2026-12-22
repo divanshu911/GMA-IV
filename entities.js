@@ -1,4 +1,4 @@
-console.log("streetbound-entities-sandbox-cleanup");
+console.log("streetbound-entities-quality-wired");
 // --- 1. ENHANCE PEDESTRIAN BASE CLASS WITH SPEECH BUBBLES ---
 class Pedestrian {
   constructor(x, y, size, shirtColor, hairColor, skinColor) {
@@ -3258,11 +3258,13 @@ if (typeof playerCar !== 'undefined' && playerCar && this.id === playerCar.id) r
       }
     }
 
-    // Damage smoke visuals
-if (this.health < 60 && !this.exploded) {
+    // Damage smoke visuals (Settings > Quality > Vehicle effects; sbDs = 60 Hz frames per draw)
+const sbFxOn = sbQualityOn("vehicleEffects");
+const sbDs = window.sbDrawStep || 1;
+if (sbFxOn && this.health < 60 && !this.exploded) {
   if (!this.damageParticles) this.damageParticles = [];
 
-  if (Math.random() < 0.15) {
+  if (Math.random() < 0.15 * sbDs) {
     this.damageParticles.push({
       x: (Math.random() - 0.5) * 8,
       y: -this.length / 3,
@@ -3273,9 +3275,9 @@ if (this.health < 60 && !this.exploded) {
   for (let i = this.damageParticles.length - 1; i >= 0; i--) {
     let p = this.damageParticles[i];
 
-    p.life -= 0.03;
-    p.y -= 0.5;
-    p.x += (Math.random() - 0.5) * 1.5;
+    p.life -= 0.03 * sbDs;
+    p.y -= 0.5 * sbDs;
+    p.x += (Math.random() - 0.5) * 1.5 * sbDs;
 
     if (p.life <= 0) {
       this.damageParticles.splice(i, 1);
@@ -3298,11 +3300,12 @@ if (this.health < 60 && !this.exploded) {
 }
     // Punctured tyre sparks while the car is moving.
 if (
+    sbFxOn &&
     this.tirePunctured &&
     !this.exploded &&
     Math.abs(this.speed) > 0.35
 ) {
-    this.punctureSparkTimer -= 1;
+    this.punctureSparkTimer -= 1 * sbDs;
 
     if (this.punctureSparkTimer <= 0) {
         this.punctureSparkTimer =
@@ -3331,10 +3334,10 @@ if (
     ) {
         const spark = this.punctureSparks[i];
 
-        spark.x += spark.vx;
-        spark.y += spark.vy;
-        spark.vy += 0.05;
-        spark.life -= 0.12;
+        spark.x += spark.vx * sbDs;
+        spark.y += spark.vy * sbDs;
+        spark.vy += 0.05 * sbDs;
+        spark.life -= 0.12 * sbDs;
 
         if (spark.life <= 0) {
             this.punctureSparks.splice(i, 1);
@@ -3366,12 +3369,15 @@ if (
     ctx.translate(this.x, this.y);
     ctx.rotate(this.angle);
     // Explosion fire — drawn here so it appears above the night overlay.
-if (this.exploded) {
+// (Settings > Quality > Vehicle effects; sbDs = 60 Hz frames per draw)
+const sbFxOnL = sbQualityOn("vehicleEffects");
+const sbDsL = window.sbDrawStep || 1;
+if (sbFxOnL && this.exploded) {
   if (!this.damageParticles) {
     this.damageParticles = [];
   }
 
-  if (Math.random() < 0.4) {
+  if (Math.random() < 0.4 * sbDsL) {
     this.damageParticles.push({
       x: (Math.random() - 0.5) * 8,
       y: -this.length / 3,
@@ -3382,9 +3388,9 @@ if (this.exploded) {
   for (let i = this.damageParticles.length - 1; i >= 0; i--) {
     const p = this.damageParticles[i];
 
-    p.life -= 0.03;
-    p.y -= 0.5;
-    p.x += (Math.random() - 0.5) * 1.5;
+    p.life -= 0.03 * sbDsL;
+    p.y -= 0.5 * sbDsL;
+    p.x += (Math.random() - 0.5) * 1.5 * sbDsL;
 
     if (p.life <= 0) {
       this.damageParticles.splice(i, 1);
@@ -3599,8 +3605,12 @@ let cars = [];
 function initSpawns() {
   if (npcs.length > 0 || cars.length > 0) return;
 
-  const NUM_NPCS = 28;
-  const NUM_CARS = 30;
+  // Settings > Quality > NPC / car count. Read only here, when the world is first populated
+  // (game start / load), so changing it mid-game never removes or adds anything on the spot;
+  // it takes effect on the next load. LOW spawns about 40% fewer of each.
+  const SB_LOW_COUNT = window.SBQuality && window.SBQuality.npcCarCount === "low";
+  const NUM_NPCS = SB_LOW_COUNT ? 16 : 28;
+  const NUM_CARS = SB_LOW_COUNT ? 18 : 30;
 
   const shirtColors = ["#3498db", "#e74c3c", "#2ecc71", "#f1c40f", "#9b59b6", "#e67e22", "#1abc9c", "#e84393"];
   const hairColors = ["#2d3436", "#4a3728", "#d35400", "#f39c12"];
@@ -3790,6 +3800,7 @@ function handleFootstepSound(character, isPlayer, dt) {
 }
 // --- EXHAUST SMOKE HELPER ---
 function emitExhaustSmoke(car) {
+    if (!sbQualityOn("vehicleEffects")) return;      // Settings > Quality > Vehicle effects
     if (!car || car.isParked || car.health <= 0 || car.exploded) return;
 
     // Position smoke at the rear bumper
@@ -3816,6 +3827,7 @@ function emitExhaustSmoke(car) {
 }
 
 function updateExhaustParticles(dt) {
+    if (!sbQualityOn("vehicleEffects")) { if (exhaustParticles.length) exhaustParticles.length = 0; return; }
     for (let i = exhaustParticles.length - 1; i >= 0; i--) {
         const p = exhaustParticles[i];
         p.x += p.vx * dt;
@@ -3831,6 +3843,7 @@ function updateExhaustParticles(dt) {
 }
 
 function drawExhaustParticles(ctx) {
+    if (exhaustParticles.length === 0 || !sbQualityOn("vehicleEffects")) return;
     exhaustParticles.forEach(p => {
         ctx.fillStyle = `rgba(${p.colorShade}, ${p.colorShade}, ${p.colorShade}, ${Math.max(0, p.alpha)})`;
         ctx.beginPath();
@@ -3841,6 +3854,7 @@ function drawExhaustParticles(ctx) {
 
 // --- DEBRIS SYSTEM HELPER ---
 function spawnExplosionDebris(x, y, count = 22) {
+    if (!sbQualityOn("vehicleEffects")) return;      // Settings > Quality > Vehicle effects
     for (let i = 0; i < count; i++) {
         const angle = Math.random() * Math.PI * 2;
         const speed = 2 + Math.random() * 6;
@@ -3861,6 +3875,7 @@ function spawnExplosionDebris(x, y, count = 22) {
 }
 
 function updateDebrisParticles(dt) {
+    if (!sbQualityOn("vehicleEffects")) { if (debrisParticles.length) debrisParticles.length = 0; return; }
     for (let i = debrisParticles.length - 1; i >= 0; i--) {
         const p = debrisParticles[i];
         p.x += p.vx * dt;
@@ -3886,6 +3901,7 @@ function updateDebrisParticles(dt) {
 }
 
 function drawDebrisParticles(ctx) {
+    if (debrisParticles.length === 0 || !sbQualityOn("vehicleEffects")) return;
     debrisParticles.forEach(p => {
         const alpha = p.life < 30 ? p.life / 30 : 1.0;
 
@@ -3910,7 +3926,7 @@ function drawDebrisParticles(ctx) {
 
 // --- TYRE MARKS HELPER ---
 function addTyreMarks(car) {
-    if (!car) return;
+    if (!car || !sbQualityOn("vehicleEffects")) return;     // Settings > Quality > Vehicle effects
 
     // Initialize last tracking coordinates if undefined
     if (car.tyreLastX === undefined || car.tyreLastY === undefined) {
@@ -3965,6 +3981,7 @@ function addTyreMarks(car) {
 }
 
 function updateTyreMarks(dt) {
+    if (!sbQualityOn("vehicleEffects")) { if (tyreMarks.length) tyreMarks.length = 0; return; }
     for (let i = tyreMarks.length - 1; i >= 0; i--) {
         const tm = tyreMarks[i];
         tm.life -= dt;
@@ -3978,6 +3995,7 @@ function updateTyreMarks(dt) {
 }
 
 function drawTyreMarks(ctx) {
+    if (tyreMarks.length === 0 || !sbQualityOn("vehicleEffects")) return;
     ctx.lineWidth = 3;
     ctx.strokeStyle = "#111111";
     tyreMarks.forEach(tm => {

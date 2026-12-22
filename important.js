@@ -1,4 +1,4 @@
-//63525257-title-screen-loading-flow
+//63525257-title-screen-loading-flow-quality-wired
 // ===== GLOBAL CANVAS & STATE (Declared first so both files can use them!) =====
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -4702,6 +4702,14 @@ function isCarMoving(car, threshold = 0.2) {
 
     return false;
 }
+// Settings > Quality switches. window.SBQuality is kept up to date by settings.js; when it is
+// missing (settings.js not loaded) every switch is ON. Keys: lightOcclusion, shadowDarkening,
+// riverAnimation, vehicleEffects.
+function sbQualityOn(key) {
+    const q = window.SBQuality;
+    return !q || q[key] !== false;
+}
+
 function isEntityOnScreen(entity, margin = 150) {
     if (!entity) return false;
 
@@ -5355,6 +5363,11 @@ function updateObjectLighting() {
     O.blockerCount = 0;
     O.terrainGlowCount = 0;
 
+    // Settings > Quality > Light occlusion OFF: no blockers, no ray casts, no map marching,
+    // no glow data. O.frame still advances, so no light is flagged as "fan of this frame"
+    // and every beam / headlight cone is drawn directly, unclipped (the pre-occlusion look).
+    if (!sbQualityOn("lightOcclusion")) return;
+
     if (typeof ambientBrightness === "undefined" || ambientBrightness >= 0.75) return;
     if (typeof isInsideHouse !== "undefined" && isInsideHouse) return;
     if (typeof isInsideDealership !== "undefined" && isInsideDealership) return;
@@ -5813,6 +5826,9 @@ function riverCameraCenter() {
 
 // Called from drawGame() right after the map is drawn (world space).
 function drawRiverOverlay(c) {
+    // Settings > Quality > River animation OFF: nothing is measured, culled or drawn;
+    // the river stays as painted on the map image.
+    if (!sbQualityOn("riverAnimation")) return;
     if (!RIVER_STATE.ready && !riverInit()) return;
 
     riverCameraCenter();
@@ -6067,11 +6083,14 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) river
 // Called every frame from updateGame().
 function updateRiverAmbience(dt) {
     const S = RIVER_SND;
-    riverScanStep();
+    // River animation OFF: no river pixel scan and no nearest-river distance search; the
+    // ambience simply fades out (target stays 0) through the normal code below.
+    const riverOn = sbQualityOn("riverAnimation");
+    if (riverOn) riverScanStep();
 
     const outdoors = !(typeof isInsideHouse !== "undefined" && isInsideHouse) &&
                      !(typeof isInsideDealership !== "undefined" && isInsideDealership);
-    const active = gameActive && outdoors && !showFullMap && !fullMapAnimating &&
+    const active = riverOn && gameActive && outdoors && !showFullMap && !fullMapAnimating &&
                    !document.hidden && S.gridReady;
 
     let target = 0, cutoff = 800, panValue = 0;

@@ -1,4 +1,4 @@
-console.log("streetbound-main18-title-screen-loading-flow-collisionmap-new2");
+console.log("streetbound-main19-quality-wired");
 // --- 1. AUDIO & STATE ---
 let lastMoneyCounterValue = null;
 let moneyCounterFlashColor = "#2ecc71";
@@ -2615,6 +2615,9 @@ if (!isInsideHouse && angryDrivers.length > 0) {
   }
     
   // 1. Update global particles and tyre marks
+  // Settings > Quality > Vehicle effects OFF: nothing is spawned or updated (the three update
+  // functions just empty their lists once and return).
+  const sbFx = sbQualityOn("vehicleEffects");
   updateExhaustParticles(dt);
   updateDebrisParticles(dt);
   updateTyreMarks(dt);
@@ -2622,11 +2625,11 @@ if (!isInsideHouse && angryDrivers.length > 0) {
   // 2. Track acceleration & generate smoke for player car
   if (playerCar) {
       playerCar.isAccelerating = isMoving;
-      if (isMoving && Math.random() < 0.4) {
+      if (sbFx && isMoving && Math.random() < 0.4) {
           emitExhaustSmoke(playerCar);
       }
       // Leave tyre marks when braking hard at high speed
-      if (playerCar.speed > 1.2 && !isMoving) {
+      if (sbFx && playerCar.speed > 1.2 && !isMoving) {
           addTyreMarks(playerCar);
       }
       // Update position memory every frame:
@@ -2640,7 +2643,7 @@ if (!isInsideHouse && angryDrivers.length > 0) {
       if (playerCar && car.id === playerCar.id) return;
 
       car.isAccelerating = (!car.isParked && car.speed < car.baseSpeed && car.health > 0);
-      if (!car.isParked && car.speed > 0.2 && Math.random() < 0.25) {
+      if (sbFx && !car.isParked && car.speed > 0.2 && Math.random() < 0.25) {
           emitExhaustSmoke(car);
       }
   });
@@ -4512,6 +4515,13 @@ ctx.restore();
 }
 
 let lastTime = 0;
+// Settings > Quality > FPS: the cap only limits DRAWING. updateGame(dt) still runs on every
+// animation frame with the real elapsed dt (the one dt below), so movement / physics speed and
+// smoothness are identical at 30 and 60. window.sbDrawStep = how many 60 Hz frames passed since
+// the previous draw (1 at 60, 2 at 30); the few effects that animate inside draw code use it.
+let sbNextDrawTime = 0;
+let sbLastDrawTime = 0;
+window.sbDrawStep = 1;
 function gameLoop(timestamp) {
   if (!lastTime) lastTime = timestamp;
   let frameTime = timestamp - lastTime;
@@ -4529,7 +4539,17 @@ const timeScale =
 dt *= Math.max(0.1, Math.min(1, timeScale));
 
 updateGame(dt);
-  drawGame();
+
+  const sbQ = window.SBQuality;
+  const sbInterval = (sbQ && sbQ.fps === 30) ? 1000 / 30 : 1000 / 60;
+  if (timestamp + 1 >= sbNextDrawTime) {
+      sbNextDrawTime += sbInterval;
+      if (sbNextDrawTime < timestamp - sbInterval) sbNextDrawTime = timestamp;   // after a stall
+      else if (sbNextDrawTime > timestamp + sbInterval) sbNextDrawTime = timestamp + sbInterval;   // cap changed 30 -> 60
+      window.sbDrawStep = sbLastDrawTime ? Math.max(1, Math.min(4, (timestamp - sbLastDrawTime) / 16.666)) : 1;
+      sbLastDrawTime = timestamp;
+      drawGame();
+  }
   requestAnimationFrame(gameLoop);
 }
 
@@ -5358,6 +5378,9 @@ window.ShadowLighting = (function () {
 
   function run() {
     if (started) return;
+    // Shadow darkening OFF: the one-off map analysis is not started either. Status "ready" keeps
+    // the loading screen from waiting for it. setEnabled(true) starts it later if needed.
+    if (window.SBQuality && window.SBQuality.shadowDarkening === false) { SL.status = 'ready'; return; }
     started = true;
     const img = window.mapImage;
     if (!img || !img.complete || !(img.naturalWidth > 0)) { started = false; log('loading', 'map not loaded yet'); return; }
@@ -5407,6 +5430,7 @@ window.ShadowLighting = (function () {
   }
 
   SL.start = function () { if (!started) run(); };
+  SL.setEnabled = function (on) { if (on && !started && !SL.grid && !SL.worker) { SL.status = 'idle'; run(); } };
   SL.rerun = function () {
     if (SL.worker) { SL.worker.terminate(); SL.worker = null; }
     started = false; SL.grid = null; SL.result = null;
@@ -5418,6 +5442,9 @@ window.ShadowLighting = (function () {
   /* Called once per rendered frame, before any entity is drawn. `active` is
    * false indoors (house / dealership), where nothing is shaded. */
   SL.beginFrame = function (active) {
+    // Settings > Quality > Shadow darkening OFF: no daylight maths, no map scale, no sampling.
+    // SL.on stays false, so SL.car() / SL.pedestrian() return 0 on their first line.
+    if (window.SBQuality && window.SBQuality.shadowDarkening === false) { SL.frameId++; SL.on = false; return; }
     const now = performance.now();
     let dt = (now - lastT) / 1000;
     lastT = now;

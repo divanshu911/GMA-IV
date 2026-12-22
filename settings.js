@@ -15,14 +15,19 @@
 //
 // Buttons are drawn with CanvasUI (canvasButtons.js): CanvasUI.drawControl.
 //
-// GENERAL + INPUT are connected to the game (see "connecting values to the game"
-// below). QUALITY is still only stored: nothing reads it yet.
+// GENERAL + INPUT + QUALITY are connected to the game (see "connecting values to the
+// game" below).
 //   volume              master multiplier for every HTMLMediaElement + the river
 //                       Web Audio gain (important.js reads GameSettings.masterVolume())
 //   gameIntro           important.js startupBeginMontage() skips the city montage when OFF
 //   joystickSensitivity important.js sbJoystickUpdate() scales throw + dead zone
 //   controlMode         calls the game's own setControlMode() (its own storage key stays
 //                       the source of truth; this screen follows it)
+//   QUALITY             every Quality value is published live on window.SBQuality
+//                       (fps 30|60, lightOcclusion, shadowDarkening, riverAnimation,
+//                       vehicleEffects, npcCarCount "low"|"normal"); the game files read it.
+//                       A toggle row may carry  states:[{value,label} (off), {value,label} (on)]
+//                       to show/store two named values instead of ON/OFF.
 // Values are saved through the one existing save() / STORAGE_KEY.
 //
 // ---------------------------------------------------------------- EXTENDING
@@ -56,7 +61,7 @@
 (function () {
     "use strict";
     if (window.GameSettings) return;
-    console.log("streetbound-settings2-general-input-wired");
+    console.log("streetbound-settings3-general-input-quality-wired");
 
     if (typeof canvas === "undefined" || typeof ctx === "undefined" ||
         typeof startup === "undefined" || typeof clientToLogical !== "function") {
@@ -111,12 +116,12 @@
                     linked: ["fps", "lightOcclusion", "shadowDarkening", "riverAnimation", "vehicleEffects", "npcCarCount"],
                     presets: { low: false, normal: true }          // Custom: leaves the toggles alone
                 },
-                { id: "fps", type: "toggle", label: "FPS (30/60)", def: true, customOf: { row: "qualityPreset", value: "custom" } },
+                { id: "fps", type: "toggle", label: "FPS (30/60)", def: 60, states: [{ value: 30, label: "30" }, { value: 60, label: "60" }], customOf: { row: "qualityPreset", value: "custom" } },
                 { id: "lightOcclusion", type: "toggle", label: "Light occlusion", def: true, customOf: { row: "qualityPreset", value: "custom" } },
                 { id: "shadowDarkening", type: "toggle", label: "Objects darkening in shadows", def: true, customOf: { row: "qualityPreset", value: "custom" } },
                 { id: "riverAnimation", type: "toggle", label: "River animation", def: true, customOf: { row: "qualityPreset", value: "custom" } },
                 { id: "vehicleEffects", type: "toggle", label: "Vehicle effects", def: true, customOf: { row: "qualityPreset", value: "custom" } },
-                { id: "npcCarCount", type: "toggle", label: "Npc/cars count (low/normal)", def: true, customOf: { row: "qualityPreset", value: "custom" } }
+                { id: "npcCarCount", type: "toggle", label: "Npc/cars count (low/normal)", def: "normal", states: [{ value: "low", label: "LOW" }, { value: "normal", label: "NORMAL" }], customOf: { row: "qualityPreset", value: "custom" } }
             ]
         }
     ];
@@ -147,6 +152,15 @@
 
     function hasValue(row) { return row.type !== "button"; }
 
+    // Toggle rows: plain ON/OFF booleans, or two named values (row.states = [off, on]).
+    function toggleOn(row) {
+        if (row.states) return V[row.id] === row.states[1].value;
+        return !!V[row.id];
+    }
+    function boolToVal(row, b) {
+        return row.states ? row.states[b ? 1 : 0].value : !!b;
+    }
+
     function defaultsObj() {
         var d = {};
         for (var id in ROWS) if (hasValue(ROWS[id])) d[id] = ROWS[id].def;
@@ -162,7 +176,14 @@
             v = Math.round((v - row.min) / step) * step + row.min;
             return Math.max(row.min, Math.min(row.max, v));
         }
-        if (row.type === "toggle") return (typeof v === "boolean") ? v : row.def;
+        if (row.type === "toggle") {
+            if (row.states) {
+                for (var si = 0; si < 2; si++) if (row.states[si].value === v) return v;
+                if (typeof v === "boolean") return row.states[v ? 1 : 0].value;   // old ON/OFF save
+                return row.def;
+            }
+            return (typeof v === "boolean") ? v : row.def;
+        }
         if (row.type === "choice") {
             for (var i = 0; i < row.options.length; i++) if (row.options[i].value === v) return v;
             return row.def;
@@ -177,7 +198,7 @@
             if (row.type !== "choice" || !row.presets) continue;
             var p = row.presets[V[id]];
             if (p === undefined) continue;
-            for (var i = 0; i < row.linked.length; i++) V[row.linked[i]] = !!p;
+            for (var i = 0; i < row.linked.length; i++) V[row.linked[i]] = boolToVal(ROWS[row.linked[i]], !!p);
         }
     }
 
@@ -203,6 +224,7 @@
         loaded = true;
         syncFromGame();                                    // control mode: the game's own saved value wins
         if (V.volume !== undefined) APPLY.volume(V.volume);
+        publishQuality();
     }
 
     function save() {
@@ -214,7 +236,24 @@
     function ensureLoaded() { if (!loaded) load(); }
 
     // ------------------------------------------------------------ connecting values to the game
-    // GENERAL + INPUT only. The Quality rows are deliberately not connected here.
+
+    // ---- Quality: one plain object the game files read every frame (no function calls,
+    // no storage reads). Missing object / missing key = default (everything ON, 60, normal).
+    var lastShadow = null;
+    function publishQuality() {
+        var q = window.SBQuality || (window.SBQuality = {});
+        q.fps = (V.fps === 30) ? 30 : 60;
+        q.lightOcclusion = V.lightOcclusion !== false;
+        q.shadowDarkening = V.shadowDarkening !== false;
+        q.riverAnimation = V.riverAnimation !== false;
+        q.vehicleEffects = V.vehicleEffects !== false;
+        q.npcCarCount = (V.npcCarCount === "low") ? "low" : "normal";   // read by initSpawns() (entities.js)
+        if (lastShadow !== q.shadowDarkening) {
+            lastShadow = q.shadowDarkening;
+            // ON again mid-game: starts the one-off map analysis if it never ran.
+            if (window.ShadowLighting && typeof ShadowLighting.setEnabled === "function") ShadowLighting.setEnabled(q.shadowDarkening);
+        }
+    }
 
     // ---- Sounds: ONE master multiplier for all audio.
     // Every sound in the game sets `audio.volume = x` itself (pools, sirens, engine hum,
@@ -311,9 +350,10 @@
         V[row.id] = sanitize(row, val);
         if (APPLY[row.id]) APPLY[row.id](V[row.id]);      // General + Input: act on the game at once
         if (row.type === "choice" && row.presets && row.presets[V[row.id]] !== undefined) {
-            for (var i = 0; i < row.linked.length; i++) V[row.linked[i]] = !!row.presets[V[row.id]];
+            for (var i = 0; i < row.linked.length; i++) V[row.linked[i]] = boolToVal(ROWS[row.linked[i]], !!row.presets[V[row.id]]);
         }
         if (row.customOf) V[row.customOf.row] = row.customOf.value;
+        publishQuality();                                  // Quality: act on the game at once
     }
 
     // ------------------------------------------------------------ state
@@ -407,7 +447,7 @@
                 var item = { kind: "row", row: row, y: y, x0: x0, x1: x1, divider: !last };
 
                 if (row.type === "toggle" || row.type === "button") {
-                    var bw = (row.type === "toggle") ? 64 * u : 84 * u;
+                    var bw = (row.type === "toggle") ? ((row.states && row.states[1].label.length > 3) ? 84 * u : 64 * u) : 84 * u;
                     item.h = rowH;
                     item.labelMaxW = maxW - bw - 14 * u;
                     ctls.push({ row: row, type: row.type, rect: { x: x1 - bw, y: y + (rowH - btnH) / 2, w: bw, h: btnH } });
@@ -534,7 +574,7 @@
         if (hit.kind === "close" || hit.kind === "outside") { closeList(); return; }
         if (hit.kind !== "ctl") return;
         var ctl = hit.ctl, row = ctl.row;
-        if (ctl.type === "toggle") { setValue(row, !V[row.id]); save(); }
+        if (ctl.type === "toggle") { setValue(row, boolToVal(row, !toggleOn(row))); save(); }
         else if (ctl.type === "option") { setValue(row, ctl.value); save(); }
         else if (ctl.type === "slider") { setValue(row, sliderFromX(ctl, p.x)); save(); }
         else if (ctl.type === "button") { var fn = ACTIONS[row.action]; if (fn) fn(row); }
@@ -689,7 +729,11 @@
             if (ry + r.h < -6 || ry > h + 6) continue;
             if (ctl.type === "slider") { drawSlider(c, ctl, ry, u); drawFocusRing(c, k, r, ry); continue; }
             var on, label, variant = "default";
-            if (ctl.type === "toggle") { on = !!V[ctl.row.id]; label = on ? "ON" : "OFF"; if (on) variant = "selected"; }
+            if (ctl.type === "toggle") {
+                on = toggleOn(ctl.row);
+                label = ctl.row.states ? ctl.row.states[on ? 1 : 0].label : (on ? "ON" : "OFF");
+                if (on) variant = "selected";
+            }
             else if (ctl.type === "option") { label = ctl.label; if (V[ctl.row.id] === ctl.value) variant = "selected"; }
             else { label = ctl.row.buttonLabel || "OPEN"; if (ctl.row.keyHint) label += " [" + ctl.row.keyHint + "]"; }
             CanvasUI.drawControl(c, { x: r.x, y: ry, w: r.w, h: r.h, label: label, variant: variant },
@@ -1038,7 +1082,7 @@
             setValue(row, V[row.id] + dir * (row.step || 1) * (fine ? 1 : 5));
             save();
         } else if (ctl.type === "toggle") {
-            setValue(row, dir > 0);
+            setValue(row, boolToVal(row, dir > 0));
             save();
         } else if (ctl.type === "option") {
             var groups = ctlGroups(), grp = null;
