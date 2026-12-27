@@ -501,7 +501,7 @@ mapImage.addEventListener('load', () => {
 mapImage.addEventListener('error', () => {
     if (typeof startupMarkFailed === 'function') startupMarkFailed('map');
 });
-mapImage.src = "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/map89.png";
+mapImage.src = "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/map34.png";
 
 
 // ===== 2. COLLISION & A* NAVIGATION MAP =====
