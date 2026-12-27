@@ -2373,10 +2373,10 @@ function sbRecRaw(px, py) {
   if (t === "ROAD") return 1;
   if (t === "TRANSITION") return 2;
   if (t === "GRASS") {
-    // getTerrainType() calls the olive tree canopy "GRASS" (walkable). Plain
-    // lawn and the dark-green curb line next to roads have almost no red
-    // (r < 48), while the olive canopy has r of 48-135, so r >= 48 is a tree.
-    return r >= 48 ? 0 : 3;
+    // getTerrainType() also calls olive-coloured patches "GRASS". On
+    // collisionmap7777.png plain lawn is rgb(50,120,50) and the olive patches
+    // are about rgb(78,122,39), so only r >= 64 is treated as solid.
+    return r >= 64 ? 0 : 3;
   }
   return 0; // BLOCKED: buildings, river, black outlines
 }
@@ -2799,7 +2799,7 @@ this.punctureSparkSide =
       rec.path = null;
       // Widest margin first (half-diagonal of the car), tighter only if no wide path exists.
       const hl = Math.max(5, (this.length || 28) * SB_REC_FOOTPRINT), hw = Math.max(5, (this.width || 16) * SB_REC_FOOTPRINT);
-      const clearances = [Math.hypot(hl, hw) + 1, hw + 2];
+      const clearances = [Math.hypot(hl, hw) + 1, hw + 2, 3];
       const radii = [320, 640, 1200];
       for (let c = 0; c < clearances.length && !rec.path; c++) {
         for (let i = 0; i < radii.length && !rec.path; i++) rec.path = sbRecFindPath(this, radii[i], clearances[c]);
@@ -2907,7 +2907,11 @@ if (typeof playerCar !== 'undefined' && playerCar && this.id === playerCar.id) r
         mapWidth > 0 &&
         !isRoadColor(this.x, this.y)
       ) {
-        if (this.x < 0 || this.x > mapWidth || this.y < 0 || this.y > mapHeight) {
+        // Also covers a recovering car wedged against the map border, where
+        // part of its footprint is outside the map and it cannot steer out.
+        const sbEdge = this._sbRec ? 40 : 0;
+        if (this.x < sbEdge || this.x > mapWidth - sbEdge ||
+            this.y < sbEdge || this.y > mapHeight - sbEdge) {
           // Respawn right away if the player can't see it; if it is on screen,
           // give it up to 3 seconds to come back before it is respawned.
           const sbNow = performance.now();
