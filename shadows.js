@@ -86,7 +86,7 @@ console.log("shadows.js: height-aware sun shadows");
 
   // One-time tree pick: blocked on the collision map, green on the art, outside every building.
   function findTrees() {
-    if (!mapImage.complete || !collisionMapImage.complete || !mapWidth) return null;
+    if (!mapImage.complete || !collisionData || !mapWidth) return null;
     const step = 6, w = Math.ceil(mapWidth / step), h = Math.ceil(mapHeight / step);
     const read = img => {
       const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -94,7 +94,7 @@ console.log("shadows.js: height-aware sun shadows");
       x.imageSmoothingEnabled = false; x.drawImage(img, 0, 0, w, h); return x;
     };
     const art = read(mapImage).getImageData(0, 0, w, h).data;
-    const col = read(collisionMapImage).getImageData(0, 0, w, h).data;
+    const col = read(collisionCanvas).getImageData(0, 0, w, h).data;
     const mask = read(document.createElement('canvas').getContext('2d').canvas);
     mask.clearRect(0, 0, w, h);
     for (const b of buildings) {
@@ -121,11 +121,11 @@ console.log("shadows.js: height-aware sun shadows");
       if (!see(c)) continue;
       const t = String(c.type || '').toLowerCase();
       const k = ['truck', 'van', 'suv', 'taxi', 'hatchback', 'sports', 'sedan'].find(n => t.includes(n));
-      list.push(box(c.x, c.y, c.width, c.length, c.angle, heights['car_npc_' + k] || heights.car_npc || 1.5));
+      list.push(box(c.x, c.y, c.width, c.length, c.angle, heights['car_npc_' + k] || heights.car_npc || 6));
     }
     const person = e => {
       const s = e.size || 20, x = e.x + s / 2, y = e.y + s / 2, r = s * .32;
-      list.push({ h: height(heights.npc || 1.75), p: [0, 1, 2, 3, 4, 5].map(i => [x + r * Math.cos(i * Math.PI / 3), y + r * Math.sin(i * Math.PI / 3)]) });
+      list.push({ h: height(heights.npc || 5), p: [0, 1, 2, 3, 4, 5].map(i => [x + r * Math.cos(i * Math.PI / 3), y + r * Math.sin(i * Math.PI / 3)]) });
     };
     for (const e of npcs.concat(angryDrivers)) if (see(e)) person(e);
     if (!playerCar && !player.ispassenger) person(player);
@@ -135,10 +135,18 @@ console.log("shadows.js: height-aware sun shadows");
   }
 
   let sS, sR, dS, dR, staticBuilt = false;
+  let state = 'draw() never called', key = '';
+  function say(msg) {                 // logs once per change of state
+    state = msg;
+    const k = msg.split(':')[0];
+    if (k !== key) { key = k; console.log('shadows: ' + msg); }
+  }
   function draw(ctx, M) {
-    if (!gl || !buildings || (window.SBQuality && window.SBQuality.shadowDarkening === false)) return;
+    if (!gl) return say('no WebGL2');
+    if (gl.isContextLost()) return say('WebGL context lost');
+    if (!buildings) return say('waiting for building_heights.json');
     const hour = getCurrentGameHour();
-    if (hour <= SUNRISE || hour >= SUNSET) return;          // night: off
+    if (hour <= SUNRISE || hour >= SUNSET) return say('night');
     const t = (hour - SUNRISE) / (SUNSET - SUNRISE);
     const elev = Math.max(14, 65 * Math.sin(Math.PI * t)) * D;
     const az = Math.atan2(.35, -Math.cos(Math.PI * t));     // west -> south -> east
@@ -146,7 +154,7 @@ console.log("shadows.js: height-aware sun shadows");
     const sweep = [Math.cos(az) * len, Math.sin(az) * len];
     if (!geo) init();
     if (!trees) try { trees = findTrees(); } catch (e) { console.warn("tree shadows off", e); trees = []; }
-    if (!trees) return;
+    if (!trees) return say('waiting for map images');
     gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
 
     if (!staticBuilt) {
@@ -184,8 +192,9 @@ console.log("shadows.js: height-aware sun shadows");
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(cv, 0, 0, W, H); ctx.restore();
+    say(`drawing: hour ${hour.toFixed(1)}, ${buildings.length} buildings, ${trees.length} tree strips, ${list.length} movers, GL error ${gl.getError()}`);
   }
 
-  window.SBShadows = { draw };
+  window.SBShadows = { draw, status: () => state };
   window.setTimeOfDay = hour => { gameSeconds = (((hour % 24) + 24) % 24) / 24 * DAY_LENGTH; };
 })();
