@@ -121,11 +121,11 @@ console.log("shadows.js: height-aware sun shadows");
       if (!see(c)) continue;
       const t = String(c.type || '').toLowerCase();
       const k = ['truck', 'van', 'suv', 'taxi', 'hatchback', 'sports', 'sedan'].find(n => t.includes(n));
-      list.push(box(c.x, c.y, c.width, c.length, c.angle, heights['car_npc_' + k] || heights.car_npc || 6));
+      list.push(box(c.x, c.y, c.width, c.length, c.angle, heights['car_npc_' + k] || heights.car_npc || 1.5));
     }
     const person = e => {
       const s = e.size || 20, x = e.x + s / 2, y = e.y + s / 2, r = s * .32;
-      list.push({ h: height(heights.npc || 5), p: [0, 1, 2, 3, 4, 5].map(i => [x + r * Math.cos(i * Math.PI / 3), y + r * Math.sin(i * Math.PI / 3)]) });
+      list.push({ h: height(heights.npc || 1.75), p: [0, 1, 2, 3, 4, 5].map(i => [x + r * Math.cos(i * Math.PI / 3), y + r * Math.sin(i * Math.PI / 3)]) });
     };
     for (const e of npcs.concat(angryDrivers)) if (see(e)) person(e);
     if (!playerCar && !player.ispassenger) person(player);

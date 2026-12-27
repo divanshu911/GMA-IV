@@ -3137,11 +3137,6 @@ if (typeof playerCar !== 'undefined' && playerCar && this.id === playerCar.id) r
     ctx.rotate(this.angle);
 
 
-    if (typeof ambientBrightness !== 'undefined' && ambientBrightness >= 0.75) {
-      ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
-      ctx.fillRect(-this.width / 2 + 3, -this.length / 2 + 3, this.width, this.length);
-    }
-
     ctx.fillStyle = this.exploded ? "#3a3a3a" : this.color;
     ctx.fillRect(-this.width / 2, -this.length / 2, this.width, this.length);
 
