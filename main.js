@@ -501,11 +501,11 @@ mapImage.addEventListener('load', () => {
 mapImage.addEventListener('error', () => {
     if (typeof startupMarkFailed === 'function') startupMarkFailed('map');
 });
-mapImage.src = "https://raw.githubusercontent.com/divanshu911/My-game-assets/refs/heads/main/Map2.png";
+mapImage.src = "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/map7777.png";
 
 
 // ===== 2. COLLISION & A* NAVIGATION MAP =====
-const COLLISION_MAP_URL = "YOUR_COLLISION_MAP_URL_HERE"; 
+const COLLISION_MAP_URL = "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/collisionmap7777.png"; 
 
 const collisionMapImage = new Image();
 collisionMapImage.crossOrigin = "Anonymous";
@@ -1657,7 +1657,7 @@ collisionMapImage.addEventListener('error', () => {
     if (typeof startupMarkFailed === 'function') startupMarkFailed('collision');
 });
 
-collisionMapImage.src = "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/CollisionMap2_new2.png";
+collisionMapImage.src = "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/collisionmap7777.png";
 
 let camera = {
     angle: 0,
