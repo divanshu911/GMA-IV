@@ -864,12 +864,24 @@ if (hour >= 19 || hour < 5) {
     }
 
    // --- ADJUSTED FOR DARKER, DEEPER NIGHTS ---
-   // night: 1 = full night, 0 = day. Dawn 05:00-07:00, dusk 18:00-19:00.
-   // The warm sunrise / sunset colour is drawn by shadows.js.
+   // night: 1 = full night, 0 = day.
+   // Golden hour (shadows.js) must NEVER sit under the night overlay:
+   //   sunrise peak ~05:30–06:30  → night fully cleared by 05:30
+   //   sunset  peak ~18:20–18:45  → night only starts after 18:45
+   // Sequence:
+   //   sunrise: night fades out 05:00→05:30, then pure golden hour, then day
+   //   sunset:  pure golden hour 18:00→18:45, then night fades in 18:45→19:00
    let night = 0;
-   if (hour < 5 || hour >= 19) night = 1;
-   else if (hour < 7) night = ((7 - hour) / 2) ** 2;   // starts lifting at 05:00
-   else if (hour >= 18) night = (hour - 18) ** 2;      // full night at 19:00
+   if (hour < 5 || hour >= 19) {
+       night = 1;
+   } else if (hour < 5.5) {
+       // Dawn: clear the overlay before golden hour peaks
+       night = ((5.5 - hour) / 0.5) ** 2;
+   } else if (hour >= 18.75) {
+       // Dusk: bring night in only after golden hour has peaked
+       night = ((hour - 18.75) / 0.25) ** 2;
+   }
+   // else: 05:30–18:45 → night = 0 (full bright, golden hour owns the light)
 
    darkness = 0.53 * night;
    skyColor = `rgba(5, 10, 30, ${0.6 * night})`;
