@@ -1,6 +1,8 @@
 console.log("shadows.js: height-aware sun shadows (footprints from the collision map)");
 (function () {
   const PXM = 6, HMAX = 255, CS = 0.5, RES = 0.5, SUNRISE = 5, SUNSET = 19, D = Math.PI / 180;
+  // Falloff: shadow strength next to the caster and at the tip (x the old flat value), and tip blur in metres.
+  const NEAR = 1.3, FAR = .3, SOFT_M = 1.2;
   const CELL = 2, MIN_ELEV = 20, NOON_ELEV = 65, WALL_M = 3;
   const cv = document.createElement('canvas');
   const gl = cv.getContext('webgl2', { premultipliedAlpha: true, antialias: false });
@@ -27,18 +29,29 @@ console.log("shadows.js: height-aware sun shadows (footprints from the collision
   let geo, comp, moving, fixed, U = {};
   function init() {
     geo = prog(// a = x, y, height, s. s = 1 marks a vertex that slides to the tip of the shadow (height 0).
-      'in vec4 a; uniform mat3 m; uniform vec2 sweep; out float h; void main(){h=a.z*(1.-a.w); gl_Position=vec4((m*vec3(a.xy+sweep*a.z*a.w,1)).xy,0,1);}',
-      'in float h; out vec4 o; void main(){o=vec4(h/255.,0,0,1);}');
+      'in vec4 a; uniform mat3 m; uniform vec2 sweep; out float h, g; void main(){h=a.z*(1.-a.w); g=1.-a.w; gl_Position=vec4((m*vec3(a.xy+sweep*a.z*a.w,1)).xy,0,1);}',
+      'in float h, g; out vec4 o; void main(){o=vec4(h/255.,g,0,1);}');
     comp = prog('void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); gl_Position=vec4(p*2.-1.,0,1);}',
-      `uniform sampler2D sS,sR,dS,dR; uniform mat3 inv; uniform vec2 size,world; uniform float k; uniform vec3 tint; out vec4 o;
-       float test(vec2 f){ vec2 uv=f/size;
+      `uniform sampler2D sS,sR,dS,dR; uniform mat3 inv; uniform vec2 size,world; uniform float k,soft; uniform vec3 tint; out vec4 o;
+       // x: 1 if this point is shadowed. y: distance from the caster, 0 (touching) to 1 (tip).
+       vec2 test(vec2 f){ vec2 uv=f/size;
          vec2 w=(inv*vec3(uv.x,1.-uv.y,1)).xy/world;
-         float s=max(texture(sS,w).r,texture(dS,uv).r), r=max(texture(sR,w).r,texture(dR,uv).r);
-         return step(r+1.5/255.,s); }
+         vec2 a=texture(sS,w).rg, b=texture(dS,uv).rg;
+         float s=max(a.r,b.r), r=max(texture(sR,w).r,texture(dR,uv).r), hit=step(r+1.5/255.,s);
+         return vec2(hit, hit*(1.-max(a.g,b.g))); }
        void main(){ vec2 f=gl_FragCoord.xy;
-         float a=k*.25*(test(f+vec2(.7,.3))+test(f+vec2(-.3,.7))+test(f+vec2(-.7,-.3))+test(f+vec2(.3,-.7)));
+         // 1. roughly how far from the caster is this pixel?
+         vec2 q=test(f)+test(f+vec2(soft,0))+test(f-vec2(soft,0))+test(f+vec2(0,soft))+test(f-vec2(0,soft));
+         if(q.x==0.){o=vec4(0);return;}
+         // 2. blur wider the farther it is, and fade each sample by its own distance
+         float rad=mix(.7,max(.7,soft),q.y/q.x), sum=0.;
+         for(int i=0;i<12;i++){
+           float t=float(i)*2.39996, l=rad*sqrt((float(i)+.5)/12.);
+           vec2 c=test(f+l*vec2(cos(t),sin(t)));
+           sum+=c.x*mix(${NEAR.toFixed(2)},${FAR.toFixed(2)},smoothstep(0.,1.,c.y)); }
+         float a=min(1.,k*sum/12.);
          o=vec4(tint*a,a); }`);
-    for (const n of ['sS', 'sR', 'dS', 'dR', 'inv', 'size', 'world', 'k', 'tint']) U[n] = gl.getUniformLocation(comp, n);
+    for (const n of ['sS', 'sR', 'dS', 'dR', 'inv', 'size', 'world', 'k', 'tint', 'soft']) U[n] = gl.getUniformLocation(comp, n);
     U.m = gl.getUniformLocation(geo, 'm'); U.sweep = gl.getUniformLocation(geo, 'sweep');
     moving = vertexArray(); fixed = vertexArray();
   }
@@ -52,7 +65,7 @@ console.log("shadows.js: height-aware sun shadows (footprints from the collision
   function target(w, h) {
     const tex = gl.createTexture(), fb = gl.createFramebuffer();
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, w, h);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG8, w, h);
     for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
     for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
@@ -73,12 +86,12 @@ console.log("shadows.js: height-aware sun shadows (footprints from the collision
     return { data: new Float32Array(fill.concat(edges)), fill: fill.length / 4 };
   }
   // Draws `count` vertices of the bound vertex array into target t, keeping the highest value.
-  function paint(t, count, m, sweep) {
+  function paint(t, first, count, m, sweep) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.viewport(0, 0, t.w, t.h);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(geo); gl.uniformMatrix3fv(U.m, false, m); gl.uniform2f(U.sweep, sweep[0], sweep[1]);
     gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE);
-    gl.drawArrays(gl.TRIANGLES, 0, count);
+    gl.drawArrays(gl.TRIANGLES, first, count);
   }
 
   const height = m => Math.min(HMAX, m * PXM);
@@ -248,8 +261,8 @@ console.log("shadows.js: height-aware sun shadows (footprints from the collision
     const toMap = [2 / mapWidth, 0, 0, 0, 2 / mapHeight, 0, -1, -1, 1];
     if (!cached || Math.abs(az - cached.az) > .5 * D || Math.abs(elev - cached.elev) > .5 * D) {
       gl.bindVertexArray(fixed.vao);
-      paint(sS, world.data.length / 4, toMap, sweep);
-      paint(sR, world.fill, toMap, [0, 0]);
+      paint(sS, world.fill, world.data.length / 4 - world.fill, toMap, sweep);
+      paint(sR, 0, world.fill, toMap, [0, 0]);
       cached = { az, elev };
     }
 
@@ -263,8 +276,8 @@ console.log("shadows.js: height-aware sun shadows (footprints from the collision
     const m = mesh(list);
     gl.bindVertexArray(moving.vao); gl.bindBuffer(gl.ARRAY_BUFFER, moving.buf);
     gl.bufferData(gl.ARRAY_BUFFER, m.data, gl.STREAM_DRAW);
-    paint(dS, m.data.length / 4, screen, sweep);
-    paint(dR, m.fill, screen, [0, 0]);
+    paint(dS, m.fill, m.data.length / 4 - m.fill, screen, sweep);
+    paint(dR, 0, m.fill, screen, [0, 0]);
 
     const i = M.inverse();   // maps (screen uv, y down) to world
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h);
@@ -274,6 +287,7 @@ console.log("shadows.js: height-aware sun shadows (footprints from the collision
     });
     gl.activeTexture(gl.TEXTURE0);
     gl.uniformMatrix3fv(U.inv, false, [i.a * W, i.b * W, 0, i.c * H, i.d * H, 0, i.e, i.f, 1]);
+    gl.uniform1f(U.soft, Math.min(16, SOFT_M * PXM * Math.hypot(M.a, M.b) * RES));
     gl.uniform2f(U.size, w, h); gl.uniform2f(U.world, mapWidth, mapHeight);
     // Midday: near-black navy. Golden hour: blue-purple, a little stronger.
     const g = golden(hour);
