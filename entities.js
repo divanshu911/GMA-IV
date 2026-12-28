@@ -391,9 +391,9 @@ class Pedestrian {
       sbFill(ctx, this.hairColor, () => sbAddOval(ctx, 0, s * 0.10, s * 0.20, s * 0.20));
     }
     sbFill(ctx, this.skinColor, () => {
-      sbAddCircle(ctx, -r, 0, s * 0.05);                  // ears
-      sbAddCircle(ctx, r, 0, s * 0.05);
-      sbAddCircle(ctx, 0, -s * 0.19, s * 0.06);           // nose
+      sbAddOval(ctx, -r, s * 0.02, s * 0.03, s * 0.045);    // ears
+      sbAddOval(ctx, r, s * 0.02, s * 0.03, s * 0.045);
+      sbAddCircle(ctx, 0, -s * 0.185, s * 0.035);         // nose tip
       sbAddCircle(ctx, 0, 0, r);
     });
 
@@ -405,7 +405,7 @@ class Pedestrian {
       ctx.stroke();
       sbFill(ctx, "#e5c25a", () => sbAddCircle(ctx, 0, -s * 0.10, s * 0.045));           // badge
     } else if (look.hair === 2) {
-      sbFill(ctx, look.cap, () => sbAddOval(ctx, 0, -s * 0.15, s * 0.11, s * 0.10));    // bill
+      sbFill(ctx, look.cap, () => sbAddOval(ctx, 0, -s * 0.13, s * 0.13, s * 0.065));   // bill
       sbFill(ctx, look.cap, () => sbAddCircle(ctx, 0, s * 0.035, s * 0.175));
       sbFill(ctx, "rgba(255, 255, 255, 0.25)", () => sbAddCircle(ctx, 0, s * 0.01, s * 0.04));
     } else {
@@ -413,9 +413,9 @@ class Pedestrian {
       sbFill(ctx, this.hairColor, () => {
         if (look.hair === 3) {
           ctx.globalAlpha *= 0.75;
-          sbAddCircle(ctx, 0, s * 0.045, s * 0.155);
+          sbAddCircle(ctx, 0, s * 0.025, s * 0.165);
         } else {
-          sbAddOval(ctx, 0, s * 0.055, s * 0.18, s * 0.15);
+          sbAddOval(ctx, 0, s * 0.03, s * 0.18, s * 0.165);
           if (look.hair === 4) sbAddCircle(ctx, 0, s * 0.21, s * 0.075);
         }
       });
@@ -439,7 +439,7 @@ class Pedestrian {
           legs(); shoes(); foreArms(); upperArms(); hands();
           sbAddTorso(ctx, s);
           sbAddCircle(ctx, 0, 0, s * 0.19);
-          sbAddCircle(ctx, 0, -s * 0.19, s * 0.06);
+          sbAddCircle(ctx, 0, -s * 0.185, s * 0.035);
         });
       }
     }
