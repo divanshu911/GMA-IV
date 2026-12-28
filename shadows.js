@@ -1,7 +1,7 @@
 console.log("shadows.js: height-aware sun shadows (footprints from the collision map)");
 (function () {
   const PXM = 6, HMAX = 255, CS = 0.5, RES = 0.5, SUNRISE = 5.5, SUNSET = 19.5, D = Math.PI / 180;
-  const CELL = 2, MIN_ELEV = 35, NOON_ELEV = 65, WALL_M = 3;
+  const CELL = 2, MIN_ELEV = 20, NOON_ELEV = 65, WALL_M = 3;
   const cv = document.createElement('canvas');
   const gl = cv.getContext('webgl2', { premultipliedAlpha: true, antialias: false });
   if (!gl) { console.warn('Shadows need WebGL2'); }
@@ -30,15 +30,15 @@ console.log("shadows.js: height-aware sun shadows (footprints from the collision
       'in vec4 a; uniform mat3 m; uniform vec2 sweep; out float h; void main(){h=a.z*(1.-a.w); gl_Position=vec4((m*vec3(a.xy+sweep*a.z*a.w,1)).xy,0,1);}',
       'in float h; out vec4 o; void main(){o=vec4(h/255.,0,0,1);}');
     comp = prog('void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); gl_Position=vec4(p*2.-1.,0,1);}',
-      `uniform sampler2D sS,sR,dS,dR; uniform mat3 inv; uniform vec2 size,world; uniform float k; out vec4 o;
+      `uniform sampler2D sS,sR,dS,dR; uniform mat3 inv; uniform vec2 size,world; uniform float k; uniform vec3 tint; out vec4 o;
        float test(vec2 f){ vec2 uv=f/size;
          vec2 w=(inv*vec3(uv.x,1.-uv.y,1)).xy/world;
          float s=max(texture(sS,w).r,texture(dS,uv).r), r=max(texture(sR,w).r,texture(dR,uv).r);
          return step(r+1.5/255.,s); }
        void main(){ vec2 f=gl_FragCoord.xy;
          float a=k*.25*(test(f+vec2(.7,.3))+test(f+vec2(-.3,.7))+test(f+vec2(-.7,-.3))+test(f+vec2(.3,-.7)));
-         o=vec4(vec3(.02,.04,.1)*a,a); }`);
-    for (const n of ['sS', 'sR', 'dS', 'dR', 'inv', 'size', 'world', 'k']) U[n] = gl.getUniformLocation(comp, n);
+         o=vec4(tint*a,a); }`);
+    for (const n of ['sS', 'sR', 'dS', 'dR', 'inv', 'size', 'world', 'k', 'tint']) U[n] = gl.getUniformLocation(comp, n);
     U.m = gl.getUniformLocation(geo, 'm'); U.sweep = gl.getUniformLocation(geo, 'sweep');
     moving = vertexArray(); fixed = vertexArray();
   }
@@ -275,13 +275,41 @@ console.log("shadows.js: height-aware sun shadows (footprints from the collision
     gl.activeTexture(gl.TEXTURE0);
     gl.uniformMatrix3fv(U.inv, false, [i.a * W, i.b * W, 0, i.c * H, i.d * H, 0, i.e, i.f, 1]);
     gl.uniform2f(U.size, w, h); gl.uniform2f(U.world, mapWidth, mapHeight);
-    gl.uniform1f(U.k, .45 * Math.min(1, Math.min(hour - SUNRISE, SUNSET - hour)));
+    // Midday: near-black navy. Golden hour: blue-purple, a little stronger.
+    const g = golden(hour);
+    gl.uniform3f(U.tint, .02 + .15 * g, .04 + .05 * g, .1 + .26 * g);
+    gl.uniform1f(U.k, (.45 + .05 * g) * Math.min(1, Math.min(hour - SUNRISE, SUNSET - hour)));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(cv, 0, 0, W, H); ctx.restore();
     say(`drawing: hour ${hour.toFixed(1)}, ${world.data.length / 4} static vertices, ${list.length} movers, GL error ${gl.getError()}`);
   }
 
-  window.SBShadows = { draw, status: () => state };
+  // ---- Golden hour ----
+  // Strength 0..1: full 06:30-07:15 and 17:45-18:45, easing in and out either side.
+  function golden(hour) {
+    const ease = (a, b) => { const x = Math.min(1, Math.max(0, (hour - a) / (b - a))); return x * x * (3 - 2 * x); };
+    return Math.max(ease(5.75, 6.5) * (1 - ease(7.25, 8.5)), ease(16.75, 17.75) * (1 - ease(18.75, 19.75)));
+  }
+  // Warms everything already on the canvas (map, cars, people). Runs before the shadows
+  // so they stay cool, and before the night overlay and lights.
+  function warm(ctx) {
+    const g = golden(getCurrentGameHour());
+    if (g <= 0) return;
+    const W = ctx.canvas.width, H = ctx.canvas.height;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'multiply';   // pulls out blue and some green
+    ctx.globalAlpha = g;
+    ctx.fillStyle = 'rgb(255,192,128)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'screen';     // adds an orange glow so it doesn't just darken
+    ctx.globalAlpha = .13 * g;
+    ctx.fillStyle = 'rgb(255,145,40)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  window.SBShadows = { draw: (ctx, M) => { warm(ctx); draw(ctx, M); }, status: () => state };
   window.setTimeOfDay = hour => { gameSeconds = (((hour % 24) + 24) % 24) / 24 * DAY_LENGTH; };
 })();

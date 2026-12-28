@@ -864,24 +864,15 @@ if (hour >= 20 || hour < 5) {
     }
 
    // --- ADJUSTED FOR DARKER, DEEPER NIGHTS ---
-   if(hour < 5){
-       darkness = 0.53;
-       skyColor = "rgba(5, 10, 30, 0.6)";
-   } else if(hour < 7){
-       let k=(hour-5)/2;
-       darkness = 0.53 * (1 - k);
-       skyColor = `rgba(${5 + 195*k}, ${10 + 120*k}, ${30*(1-k) + 80*k}, ${0.6 * (1-k)})`;
-   } else if(hour < 18){
-       darkness = 0;
-       skyColor = "rgba(0,0,0,0)";
-   } else if(hour < 20){
-       let k=(hour-18)/2;
-       darkness = 0.53 * k;
-       skyColor = `rgba(${200 * (1-k) + 5*k}, ${120 * (1-k) + 10*k}, ${80 * (1-k) + 30*k}, ${0.6 * k})`;
-   } else{
-       darkness = 0.53;
-       skyColor = "rgba(5, 10, 30, 0.6)";
-   }
+   // night: 1 = full night, 0 = day. Dawn 05:00-06:30, dusk 18:30-20:00.
+   // The warm sunrise / sunset colour is drawn by shadows.js.
+   let night = 0;
+   if (hour < 5 || hour >= 20) night = 1;
+   else if (hour < 6.5) night = (6.5 - hour) / 1.5;
+   else if (hour >= 18.5) night = (hour - 18.5) / 1.5;
+
+   darkness = 0.53 * night;
+   skyColor = `rgba(5, 10, 30, ${0.6 * night})`;
 
    ambientBrightness = 1 - darkness;
 
