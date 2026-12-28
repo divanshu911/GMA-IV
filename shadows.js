@@ -1,8 +1,8 @@
-console.log("shadows.js: height-aware sun shadows (footprints from the collision map)");
+console.log("shadows.js: height-aware sun shadows @amongus");
 (function () {
   const PXM = 6, HMAX = 255, CS = 0.5, RES = 0.5, SUNRISE = 5, SUNSET = 19, D = Math.PI / 180;
   // Falloff: shadow strength next to the caster and at the tip (x the old flat value), and tip blur in metres.
-  const NEAR = 1.3, FAR = .3, SOFT_M = 1.2;
+  const NEAR = 1.7, FAR = .6, SOFT_M = 1.0;
   const CELL = 2, MIN_ELEV = 20, NOON_ELEV = 65, WALL_M = 3;
   const cv = document.createElement('canvas');
   const gl = cv.getContext('webgl2', { premultipliedAlpha: true, antialias: false });
