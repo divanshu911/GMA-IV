@@ -800,12 +800,12 @@ function updateDayNight(dt){
    let darkness = 0;
     // ============================================================
 // BUILDING LIGHT SCHEDULE
-// 20:00 -> lights begin turning ON
+// 19:00 -> lights begin turning ON
 // 05:00 -> lights begin turning OFF
 // ============================================================
 
 // After 6 AM, force every building light OFF.
-if (hour >= 6 && hour < 20) {
+if (hour >= 6 && hour < 19) {
     const lights = window.buildingLightShapes || [];
 
     for (let i = 0; i < lights.length; i++) {
@@ -816,8 +816,8 @@ if (hour >= 6 && hour < 20) {
     buildingLightsSequenceIndex = 0;
 }
 
-// Start turning building lights ON at 8 PM.
-if (hour >= 20 && buildingLightsMode === "day") {
+// Start turning building lights ON at 7 PM.
+if (hour >= 19 && buildingLightsMode === "day") {
     startBuildingLightsOn();
 }
 
@@ -825,12 +825,12 @@ if (hour >= 5 && hour < 6 && buildingLightsMode === "night") {
     startBuildingLightsOff();
 }
 
-if (hour >= 5 && hour < 20 && buildingLightsMode === "turningOn") {
+if (hour >= 5 && hour < 19 && buildingLightsMode === "turningOn") {
     // Safety reset if the game somehow jumps past the night period.
     buildingLightsMode = "night";
 }
 
-if (hour >= 20 || hour < 5) {
+if (hour >= 19 || hour < 5) {
     updateBuildingLightSequence();
 }
 
@@ -864,12 +864,12 @@ if (hour >= 20 || hour < 5) {
     }
 
    // --- ADJUSTED FOR DARKER, DEEPER NIGHTS ---
-   // night: 1 = full night, 0 = day. Dawn 05:00-06:30, dusk 18:30-20:00.
+   // night: 1 = full night, 0 = day. Dawn 05:00-07:00, dusk 18:00-19:00.
    // The warm sunrise / sunset colour is drawn by shadows.js.
    let night = 0;
-   if (hour < 5 || hour >= 20) night = 1;
-   else if (hour < 6.5) night = (6.5 - hour) / 1.5;
-   else if (hour >= 18.5) night = (hour - 18.5) / 1.5;
+   if (hour < 5 || hour >= 19) night = 1;
+   else if (hour < 7) night = ((7 - hour) / 2) ** 2;   // starts lifting at 05:00
+   else if (hour >= 18) night = (hour - 18) ** 2;      // full night at 19:00
 
    darkness = 0.53 * night;
    skyColor = `rgba(5, 10, 30, ${0.6 * night})`;

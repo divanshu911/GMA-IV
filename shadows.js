@@ -1,6 +1,6 @@
 console.log("shadows.js: height-aware sun shadows (footprints from the collision map)");
 (function () {
-  const PXM = 6, HMAX = 255, CS = 0.5, RES = 0.5, SUNRISE = 5.5, SUNSET = 19.5, D = Math.PI / 180;
+  const PXM = 6, HMAX = 255, CS = 0.5, RES = 0.5, SUNRISE = 5, SUNSET = 19, D = Math.PI / 180;
   const CELL = 2, MIN_ELEV = 20, NOON_ELEV = 65, WALL_M = 3;
   const cv = document.createElement('canvas');
   const gl = cv.getContext('webgl2', { premultipliedAlpha: true, antialias: false });
@@ -278,7 +278,7 @@ console.log("shadows.js: height-aware sun shadows (footprints from the collision
     // Midday: near-black navy. Golden hour: blue-purple, a little stronger.
     const g = golden(hour);
     gl.uniform3f(U.tint, .02 + .15 * g, .04 + .05 * g, .1 + .26 * g);
-    gl.uniform1f(U.k, (.45 + .05 * g) * Math.min(1, Math.min(hour - SUNRISE, SUNSET - hour)));
+    gl.uniform1f(U.k, (.45 + .05 * g) * Math.min(1, 2 * Math.min(hour - SUNRISE, SUNSET - hour)));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(cv, 0, 0, W, H); ctx.restore();
@@ -286,10 +286,10 @@ console.log("shadows.js: height-aware sun shadows (footprints from the collision
   }
 
   // ---- Golden hour ----
-  // Strength 0..1: full 06:30-07:15 and 17:45-18:45, easing in and out either side.
+  // Strength 0..1: sunrise 05:00-07:00, sunset 18:00-19:00, eased at both ends.
   function golden(hour) {
     const ease = (a, b) => { const x = Math.min(1, Math.max(0, (hour - a) / (b - a))); return x * x * (3 - 2 * x); };
-    return Math.max(ease(5.75, 6.5) * (1 - ease(7.25, 8.5)), ease(16.75, 17.75) * (1 - ease(18.75, 19.75)));
+    return Math.max(ease(5, 5.5) * (1 - ease(6.5, 7)), ease(18, 18.33) * (1 - ease(18.75, 19)));
   }
   // Warms everything already on the canvas (map, cars, people). Runs before the shadows
   // so they stay cool, and before the night overlay and lights.
