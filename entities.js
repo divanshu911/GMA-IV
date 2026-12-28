@@ -1,4 +1,72 @@
-console.log("streetbound-entities-quality-wired");
+console.log("streetbound-entities-visual-upgrade");
+// ============================================================================
+// CHARACTER ART HELPERS (drawing only: no state the game logic reads)
+// Every sbAdd* appends one clockwise sub-path, so a whole silhouette can be
+// filled once as a union (used for the daytime shadow darkening).
+// ============================================================================
+const SB_TAU = Math.PI * 2;
+
+function sbAddCircle(ctx, x, y, r) {
+  ctx.moveTo(x + r, y);
+  ctx.arc(x, y, r, 0, SB_TAU);
+}
+function sbAddOval(ctx, x, y, rx, ry, rot = 0) {
+  ctx.moveTo(x + Math.cos(rot) * rx, y + Math.sin(rot) * rx);
+  ctx.ellipse(x, y, rx, ry, rot, 0, SB_TAU);
+}
+function sbAddCapsule(ctx, x0, y0, x1, y1, r) {
+  const a = Math.atan2(y1 - y0, x1 - x0);
+  ctx.moveTo(x0 + Math.cos(a + Math.PI / 2) * r, y0 + Math.sin(a + Math.PI / 2) * r);
+  ctx.arc(x0, y0, r, a + Math.PI / 2, a + Math.PI * 1.5);
+  ctx.arc(x1, y1, r, a - Math.PI / 2, a + Math.PI / 2);
+  ctx.closePath();
+}
+// Shoulders seen from above: broad at the sides, a little flatter at the back.
+function sbAddTorso(ctx, s) {
+  const a = s * 0.39, f = s * 0.29, b = s * 0.30;
+  ctx.moveTo(-a, 0);
+  ctx.bezierCurveTo(-a, -f, -s * 0.16, -s * 0.19, 0, -s * 0.19);
+  ctx.bezierCurveTo(s * 0.16, -s * 0.19, a, -f, a, 0);
+  ctx.bezierCurveTo(a, b, -a, b, -a, 0);
+  ctx.closePath();
+}
+function sbFill(ctx, style, build) {
+  ctx.fillStyle = style;
+  ctx.beginPath();
+  build();
+  ctx.fill();
+}
+
+const SB_TROUSERS = ["#2c3a55", "#3a3a40", "#5b4a39", "#1f2a36", "#4d5966", "#6b6252"];
+const SB_SHOES = ["#1c1c1e", "#3b2a1e", "#e8e6e1", "#4a4d52"];
+const SB_BAGS = ["#37474f", "#6d4c41", "#2e5339", "#7a2e2e"];
+
+// Cosmetic variation, chosen once per character.
+function sbLook(p) {
+  if (p._sbLook) return p._sbLook;
+  const fixed = p.isPolice || p.formalWear || p instanceof Player;
+  const pick = (n) => Math.floor(Math.random() * n);
+  return (p._sbLook = {
+    trousers: p.isPolice ? "#14213a" : p instanceof Player ? "#2c3a55" : p.formalWear ? "#202228" : SB_TROUSERS[pick(SB_TROUSERS.length)],
+    shoes: fixed ? "#1c1c1e" : SB_SHOES[pick(SB_SHOES.length)],
+    hair: fixed ? 0 : pick(5),            // 0 short, 1 long, 2 cap, 3 buzz, 4 bun
+    top: fixed ? 0 : pick(4),             // 0 tee, 1 open jacket, 2 striped, 3 hoodie
+    bag: !fixed && Math.random() < 0.18 ? SB_BAGS[pick(SB_BAGS.length)] : null,
+    cap: SB_BAGS[pick(SB_BAGS.length)],
+  });
+}
+
+// 0 = standing, 1 = walking. Measured from the drawn position only.
+function sbGait(p) {
+  let g = p._sbGait;
+  if (!g) g = p._sbGait = { x: p.x, y: p.y, m: 0 };
+  const moving = Math.abs(p.x - g.x) + Math.abs(p.y - g.y) > 0.04 ? 1 : 0;
+  g.m += (moving - g.m) * 0.25;
+  g.x = p.x;
+  g.y = p.y;
+  return g.m;
+}
+
 // --- 1. ENHANCE PEDESTRIAN BASE CLASS WITH SPEECH BUBBLES ---
 class Pedestrian {
   constructor(x, y, size, shirtColor, hairColor, skinColor) {
@@ -89,202 +157,202 @@ class Pedestrian {
     ctx.rotate(Math.PI / 2);
 
     const s = this.size;
-
-    // 1. Ground Shadow
-    ctx.fillStyle = "rgba(0, 0, 0, 0.2)";
-    ctx.beginPath();
-    ctx.ellipse(0, s * 0.05, s * 0.4, s * 0.7, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Line styles for limbs
-    ctx.strokeStyle = this.skinColor;
-    ctx.lineWidth = Math.max(2, s * 0.12);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-
-    // 2. Legs (extending DOWN along the body axis)
-    // Left leg: slightly bent outward at knee
-    ctx.beginPath();
-    ctx.moveTo(-s * 0.12, s * 0.25);
-    ctx.lineTo(-s * 0.22, s * 0.50);
-    ctx.lineTo(-s * 0.18, s * 0.72);
-    ctx.stroke();
-
-    // Right leg: mostly straight down
-    ctx.beginPath();
-    ctx.moveTo(s * 0.12, s * 0.25);
-    ctx.lineTo(s * 0.16, s * 0.52);
-    ctx.lineTo(s * 0.22, s * 0.75);
-    ctx.stroke();
-
-    // Shoes
-    ctx.fillStyle = "#252525";
-    ctx.beginPath();
-    ctx.ellipse(-s * 0.18, s * 0.75, s * 0.06, s * 0.09, 0.1, 0, Math.PI * 2);
-    ctx.ellipse(s * 0.24, s * 0.78, s * 0.06, s * 0.09, -0.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 3. Arms (splayed/sprawled naturally near shoulders)
-    // Left arm: sprawling upward/outward
-    ctx.beginPath();
-    ctx.moveTo(-s * 0.22, -s * 0.18);
-    ctx.lineTo(-s * 0.38, -s * 0.28);
-    ctx.lineTo(-s * 0.42, -s * 0.42);
-    ctx.stroke();
-
-    // Right arm: resting alongside upper body
-    ctx.beginPath();
-    ctx.moveTo(s * 0.22, -s * 0.18);
-    ctx.lineTo(s * 0.35, -s * 0.05);
-    ctx.lineTo(s * 0.32, s * 0.18);
-    ctx.stroke();
-
-    // 4. Torso (oriented vertically to match spine)
-    ctx.fillStyle = this.shirtColor;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, s * 0.26, s * 0.32, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Torso outline
-    ctx.strokeStyle = "rgba(0, 0, 0, 0.2)";
-    ctx.lineWidth = Math.max(1, s * 0.03);
-    ctx.stroke();
-
-    // 5. Head & Hair (slanted slightly for an unconscious look)
+    const look = sbLook(this);
     const headX = -s * 0.04;
     const headY = -s * 0.42;
 
-    ctx.fillStyle = this.skinColor;
-    ctx.beginPath();
-    ctx.arc(headX, headY, s * 0.16, 0, Math.PI * 2);
-    ctx.fill();
+    // [x0, y0, x1, y1, radius] in units of s
+    const legs = [
+      [-0.12, 0.25, -0.22, 0.50, 0.085], [-0.22, 0.50, -0.18, 0.70, 0.07],
+      [0.12, 0.25, 0.16, 0.52, 0.085], [0.16, 0.52, 0.22, 0.73, 0.07],
+    ];
+    const upperArms = [[-0.22, -0.18, -0.38, -0.28, 0.075], [0.22, -0.18, 0.35, -0.05, 0.075]];
+    const foreArms = [[-0.38, -0.28, -0.42, -0.42, 0.06], [0.35, -0.05, 0.32, 0.18, 0.06]];
+    const caps = (list) => list.forEach((c) => sbAddCapsule(ctx, c[0] * s, c[1] * s, c[2] * s, c[3] * s, c[4] * s));
+    const shoes = () => {
+      sbAddOval(ctx, -s * 0.18, s * 0.75, s * 0.075, s * 0.11, 0.1);
+      sbAddOval(ctx, s * 0.24, s * 0.78, s * 0.075, s * 0.11, -0.2);
+    };
+    const torso = () => sbAddOval(ctx, 0, 0, s * 0.26, s * 0.33);
 
-    ctx.fillStyle = this.hairColor;
+    sbFill(ctx, look.trousers, () => caps(legs));
+    sbFill(ctx, look.shoes, shoes);
+    sbFill(ctx, this.shirtColor, () => caps(upperArms));
+    sbFill(ctx, this.skinColor, () => caps(foreArms));
+    sbFill(ctx, this.shirtColor, torso);
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    // Creases, waistband and collar
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.25)";
     ctx.beginPath();
-    ctx.arc(headX, headY - s * 0.03, s * 0.16, Math.PI * 0.8, Math.PI * 2.2);
-    ctx.fill();
+    ctx.moveTo(-s * 0.19, s * 0.22);
+    ctx.lineTo(s * 0.19, s * 0.22);
+    ctx.moveTo(0, -s * 0.24);
+    ctx.lineTo(s * 0.03, s * 0.20);
+    ctx.moveTo(-s * 0.18, -s * 0.02);
+    ctx.lineTo(-s * 0.07, s * 0.05);
+    ctx.stroke();
+
+    sbFill(ctx, this.skinColor, () => sbAddCircle(ctx, headX, headY, s * 0.17));
+    sbFill(ctx, this.hairColor, () => {
+      ctx.arc(headX, headY - s * 0.035, s * 0.165, Math.PI * 0.82, Math.PI * 2.18);
+    });
+    // Closed eyes
+    ctx.strokeStyle = "rgba(40, 20, 10, 0.8)";
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(headX - s * 0.09, headY + s * 0.06);
+    ctx.lineTo(headX - s * 0.04, headY + s * 0.075);
+    ctx.moveTo(headX + s * 0.04, headY + s * 0.075);
+    ctx.lineTo(headX + s * 0.09, headY + s * 0.06);
+    ctx.stroke();
 
     // Daytime shadow lighting for the lying body (same shapes as above).
     if (window.ShadowLighting) {
       const sh = ShadowLighting.pedestrian(this, this.x, this.y);
       if (sh > 0.01) {
-        const col = ShadowLighting.style(sh);
-        const TAU = Math.PI * 2;
-        ctx.fillStyle = col;
-        ctx.strokeStyle = col;
-        ctx.lineWidth = Math.max(2, s * 0.12);
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        ctx.beginPath();
-        ctx.moveTo(-s * 0.12, s * 0.25);
-        ctx.lineTo(-s * 0.22, s * 0.50);
-        ctx.lineTo(-s * 0.18, s * 0.72);
-        ctx.moveTo(s * 0.12, s * 0.25);
-        ctx.lineTo(s * 0.16, s * 0.52);
-        ctx.lineTo(s * 0.22, s * 0.75);
-        ctx.moveTo(-s * 0.22, -s * 0.18);
-        ctx.lineTo(-s * 0.38, -s * 0.28);
-        ctx.lineTo(-s * 0.42, -s * 0.42);
-        ctx.moveTo(s * 0.22, -s * 0.18);
-        ctx.lineTo(s * 0.35, -s * 0.05);
-        ctx.lineTo(s * 0.32, s * 0.18);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(s * 0.26, 0);
-        ctx.ellipse(0, 0, s * 0.26, s * 0.32, 0, 0, TAU);
-        ctx.moveTo(headX + s * 0.16, headY);
-        ctx.arc(headX, headY, s * 0.16, 0, TAU);
-        ctx.fill();
+        sbFill(ctx, ShadowLighting.style(sh), () => {
+          caps(legs); shoes(); caps(upperArms); caps(foreArms); torso();
+          sbAddCircle(ctx, headX, headY, s * 0.17);
+        });
       }
     }
-
   }
 
-    drawBaseBody(ctx, swingOffset, isFiring = false, punchProgress = 0) {
-    // 1. Draw Arms (Hands)
-    ctx.fillStyle = this.skinColor;
+  drawBaseBody(ctx, swingOffset, isFiring = false, punchProgress = 0) {
+    const s = this.size;
+    const look = sbLook(this);
+    const walk = sbGait(this);
+    const swing = swingOffset * walk;
 
     // Optional scripted hand pose (police briefing officials). Positions are in
     // units of this.size; when unset the normal walking arms are used.
     const handPose = this.briefingPose;
 
-    // Left arm
-    let leftArmX = -this.size * 0.42;
-    let leftArmY = -this.size * 0.1 + swingOffset;
+    let leftArmX = -s * 0.42;
+    let leftArmY = -s * 0.1 + swing;
     if (handPose && handPose.l) {
-      leftArmX = handPose.l.x * this.size;
-      leftArmY = handPose.l.y * this.size;
+      leftArmX = handPose.l.x * s;
+      leftArmY = handPose.l.y * s;
     }
 
-    ctx.beginPath();
-    ctx.arc(
-      leftArmX,
-      leftArmY,
-      this.size * 0.12,
-      0,
-      Math.PI * 2
-    );
-    ctx.fill();
-
-    // Right arm
     let rightArmX;
     let rightArmY;
-
     if (isFiring) {
-      rightArmX = this.size * 0.28;
-      rightArmY = -this.size * 0.48;
+      rightArmX = s * 0.28;
+      rightArmY = -s * 0.48;
     } else if (punchProgress > 0) {
-      // Punch animation:
-      // 0 = normal position
-      // 1 = fully extended
-      const punchX =
-        this.size * (0.42 - 0.14 * punchProgress);
-
-      const punchY =
-        -this.size * 0.1 -
-        this.size * 0.50 * punchProgress;
-
-      rightArmX = punchX;
-      rightArmY = punchY;
+      // Punch animation: 0 = normal position, 1 = fully extended
+      rightArmX = s * (0.42 - 0.14 * punchProgress);
+      rightArmY = -s * 0.1 - s * 0.50 * punchProgress;
     } else {
-      rightArmX = this.size * 0.42;
-      rightArmY = -this.size * 0.1 - swingOffset;
+      rightArmX = s * 0.42;
+      rightArmY = -s * 0.1 - swing;
     }
-
     if (handPose && handPose.r) {
-      rightArmX = handPose.r.x * this.size;
-      rightArmY = handPose.r.y * this.size;
+      rightArmX = handPose.r.x * s;
+      rightArmY = handPose.r.y * s;
     }
 
-    ctx.beginPath();
-    ctx.arc(
-      rightArmX,
-      rightArmY,
-      this.size * 0.12,
-      0,
-      Math.PI * 2
-    );
-    ctx.fill();
+    // Feet step opposite to the hand on the same side.
+    const stride = Math.max(-s * 0.32, Math.min(s * 0.32, swing * 1.7));
+    const footLX = -s * 0.15, footLY = -s * 0.05 - stride;
+    const footRX = s * 0.15, footRY = -s * 0.05 + stride;
+    const twist = (swing / s) * 0.45;     // shoulders counter-rotate a little
 
-    // 2. Draw Torso (Shirt)
-    ctx.fillStyle = this.shirtColor;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, this.size * 0.38, this.size * 0.22, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // Shoulder points follow the twist
+    const shX = Math.cos(twist) * s * 0.30, shY = Math.sin(twist) * s * 0.30;
+    const elLX = (-shX + leftArmX) / 2 - s * 0.02, elLY = (-shY + leftArmY) / 2 + s * 0.02;
+    const elRX = (shX + rightArmX) / 2 + s * 0.02, elRY = (shY + rightArmY) / 2 + s * 0.02;
+
+    const legs = () => {
+      sbAddCapsule(ctx, footLX, s * 0.02, footLX, footLY, s * 0.085);
+      sbAddCapsule(ctx, footRX, s * 0.02, footRX, footRY, s * 0.085);
+    };
+    const shoes = () => {
+      sbAddOval(ctx, footLX, footLY - s * 0.06, s * 0.085, s * 0.125);
+      sbAddOval(ctx, footRX, footRY - s * 0.06, s * 0.085, s * 0.125);
+    };
+    const upperArms = () => {
+      sbAddCapsule(ctx, -shX, -shY, elLX, elLY, s * 0.095);
+      sbAddCapsule(ctx, shX, shY, elRX, elRY, s * 0.095);
+    };
+    const foreArms = () => {
+      sbAddCapsule(ctx, elLX, elLY, leftArmX, leftArmY, s * 0.07);
+      sbAddCapsule(ctx, elRX, elRY, rightArmX, rightArmY, s * 0.07);
+    };
+    const hands = () => {
+      sbAddCircle(ctx, leftArmX, leftArmY, s * 0.1);
+      sbAddCircle(ctx, rightArmX, rightArmY, s * 0.1);
+    };
+    const longSleeves = this.isPolice || this.formalWear || look.top === 1 || look.top === 3;
+
+    // 1. Legs and shoes
+    sbFill(ctx, look.trousers, legs);
+    sbFill(ctx, look.shoes, shoes);
+
+    // 2. Arms: sleeve, forearm, hand
+    sbFill(ctx, longSleeves ? this.shirtColor : this.skinColor, foreArms);
+    sbFill(ctx, this.shirtColor, upperArms);
+    sbFill(ctx, "rgba(0, 0, 0, 0.16)", upperArms);
+    sbFill(ctx, this.skinColor, hands);
+
+    // 3. Torso
+    ctx.save();
+    ctx.rotate(twist);
+    sbFill(ctx, this.shirtColor, () => sbAddTorso(ctx, s));
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.5)";
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    // Light across the shoulders, darker back
+    sbFill(ctx, "rgba(255, 255, 255, 0.16)", () => {
+      sbAddOval(ctx, -s * 0.23, -s * 0.03, s * 0.09, s * 0.065, -0.3);
+      sbAddOval(ctx, s * 0.23, -s * 0.03, s * 0.09, s * 0.065, 0.3);
+    });
+    sbFill(ctx, "rgba(0, 0, 0, 0.14)", () => sbAddOval(ctx, 0, s * 0.13, s * 0.24, s * 0.07));
+
+    if (this.isPolice) {
+      // Epaulettes, radio and belt
+      ctx.fillStyle = "#d9b44a";
+      ctx.fillRect(-s * 0.34, -s * 0.03, s * 0.1, s * 0.06);
+      ctx.fillRect(s * 0.24, -s * 0.03, s * 0.1, s * 0.06);
+      ctx.fillStyle = "#05070c";
+      ctx.fillRect(-s * 0.20, -s * 0.15, s * 0.08, s * 0.08);
+      ctx.fillRect(-s * 0.24, s * 0.15, s * 0.48, s * 0.055);
+    } else if (!this.formalWear) {
+      if (look.top === 1) {               // open jacket over a light shirt
+        ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+        ctx.fillRect(-s * 0.055, -s * 0.19, s * 0.11, s * 0.40);
+      } else if (look.top === 2) {        // shoulder stripes
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+        ctx.lineWidth = s * 0.045;
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.29, -s * 0.09);
+        ctx.lineTo(-s * 0.29, s * 0.14);
+        ctx.moveTo(s * 0.29, -s * 0.09);
+        ctx.lineTo(s * 0.29, s * 0.14);
+        ctx.stroke();
+      } else if (look.top === 3) {        // hood lying on the back
+        sbFill(ctx, "rgba(0, 0, 0, 0.28)", () => sbAddOval(ctx, 0, s * 0.17, s * 0.15, s * 0.09));
+      }
+      if (look.bag) {
+        sbFill(ctx, look.bag, () => sbAddOval(ctx, 0, s * 0.22, s * 0.17, s * 0.11));
+        ctx.strokeStyle = look.bag;
+        ctx.lineWidth = s * 0.06;
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.2, -s * 0.13);
+        ctx.lineTo(-s * 0.13, s * 0.18);
+        ctx.moveTo(s * 0.2, -s * 0.13);
+        ctx.lineTo(s * 0.13, s * 0.18);
+        ctx.stroke();
+      }
+    }
+
     // Formal wear (police briefing officials): jacket piping, white shirt
     // collar behind the neck, lapels and a pocket square in an accent colour.
     if (this.formalWear) {
-      const s = this.size;
-
-      ctx.save();
-
-      // Jacket piping
-      ctx.strokeStyle = "rgba(0, 0, 0, 0.30)";
-      ctx.lineWidth = Math.max(1, s * 0.03);
-      ctx.beginPath();
-      ctx.ellipse(0, 0, s * 0.38, s * 0.22, 0, 0, Math.PI * 2);
-      ctx.stroke();
-
       // Lapels
       ctx.fillStyle = "rgba(0, 0, 0, 0.32)";
       ctx.beginPath();
@@ -292,11 +360,9 @@ class Pedestrian {
       ctx.lineTo(-s * 0.14, s * 0.04);
       ctx.lineTo(-s * 0.22, s * 0.18);
       ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
       ctx.moveTo(s * 0.30, -s * 0.02);
-      ctx.lineTo(s * 0.14, s * 0.04);
       ctx.lineTo(s * 0.22, s * 0.18);
+      ctx.lineTo(s * 0.14, s * 0.04);
       ctx.closePath();
       ctx.fill();
 
@@ -305,40 +371,62 @@ class Pedestrian {
       ctx.lineWidth = Math.max(1.5, s * 0.06);
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.arc(0, 0, s * 0.265, Math.PI * 0.12, Math.PI * 0.88);
+      ctx.arc(0, 0, s * 0.23, Math.PI * 0.18, Math.PI * 0.82);
       ctx.stroke();
 
       // Pocket square
       ctx.fillStyle = this.formalWear.accent || "#d6ad55";
-      ctx.beginPath();
-      ctx.moveTo(s * 0.20, -s * 0.07);
-      ctx.lineTo(s * 0.29, -s * 0.10);
-      ctx.lineTo(s * 0.30, -s * 0.02);
-      ctx.lineTo(s * 0.21, -s * 0.01);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.restore();
+      ctx.fillRect(s * 0.21, -s * 0.10, s * 0.08, s * 0.08);
     }
+    ctx.restore();
 
-
-    // 3. Draw Head (optional scripted head turn: only the nose moves, since
-    // the head is a circle; the torso keeps its own heading)
+    // 4. Head (scripted head turn rotates the whole head)
     const headTurn = this.briefingHeadTurn || 0;
     if (headTurn) {
       ctx.save();
       ctx.rotate(headTurn);
     }
-    ctx.fillStyle = this.hairColor;
-    ctx.beginPath();
-    ctx.arc(0, 0, this.size * 0.22, 0, Math.PI * 2);
-    ctx.fill();
+    const r = s * 0.19;
+    if (look.hair === 1 && !this.isPolice) {
+      sbFill(ctx, this.hairColor, () => sbAddOval(ctx, 0, s * 0.10, s * 0.20, s * 0.20));
+    }
+    sbFill(ctx, this.skinColor, () => {
+      sbAddCircle(ctx, -r, 0, s * 0.05);                  // ears
+      sbAddCircle(ctx, r, 0, s * 0.05);
+      sbAddCircle(ctx, 0, -s * 0.19, s * 0.06);           // nose
+      sbAddCircle(ctx, 0, 0, r);
+    });
 
-    // 4. Draw Nose
-    ctx.fillStyle = this.skinColor;
-    ctx.beginPath();
-    ctx.arc(0, -this.size * 0.22, this.size * 0.08, 0, Math.PI * 2);
-    ctx.fill();
+    if (this.isPolice) {
+      sbFill(ctx, "#05070d", () => sbAddOval(ctx, 0, -s * 0.15, s * 0.14, s * 0.085));   // peak
+      sbFill(ctx, "#132a52", () => sbAddCircle(ctx, 0, s * 0.025, s * 0.19));            // crown
+      ctx.strokeStyle = "#05070d";
+      ctx.lineWidth = s * 0.05;
+      ctx.stroke();
+      sbFill(ctx, "#e5c25a", () => sbAddCircle(ctx, 0, -s * 0.10, s * 0.045));           // badge
+    } else if (look.hair === 2) {
+      sbFill(ctx, look.cap, () => sbAddOval(ctx, 0, -s * 0.15, s * 0.11, s * 0.10));    // bill
+      sbFill(ctx, look.cap, () => sbAddCircle(ctx, 0, s * 0.035, s * 0.175));
+      sbFill(ctx, "rgba(255, 255, 255, 0.25)", () => sbAddCircle(ctx, 0, s * 0.01, s * 0.04));
+    } else {
+      // Hair sits back from the face so the forehead shows the facing.
+      sbFill(ctx, this.hairColor, () => {
+        if (look.hair === 3) {
+          ctx.globalAlpha *= 0.75;
+          sbAddCircle(ctx, 0, s * 0.045, s * 0.155);
+        } else {
+          sbAddOval(ctx, 0, s * 0.055, s * 0.18, s * 0.15);
+          if (look.hair === 4) sbAddCircle(ctx, 0, s * 0.21, s * 0.075);
+        }
+      });
+      if (look.hair === 3) ctx.globalAlpha /= 0.75;
+      // Strand highlights
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.arc(0, s * 0.04, s * 0.12, Math.PI * 1.1, Math.PI * 1.55);
+      ctx.stroke();
+    }
     if (headTurn) ctx.restore();
 
     // 5. Daytime shadow lighting: darken exactly the shapes drawn above.
@@ -347,26 +435,15 @@ class Pedestrian {
       const half = (this instanceof Player) ? this.size / 2 : 0;
       const sh = ShadowLighting.pedestrian(this, this.x + half, this.y + half);
       if (sh > 0.01) {
-        const s = this.size;
-        const TAU = Math.PI * 2;
-        ctx.fillStyle = ShadowLighting.style(sh);
-        ctx.beginPath();
-        // one path, all circles/ellipses clockwise -> non-zero fill = union,
-        // so overlapping parts (torso/head/arms) are darkened only once
-        ctx.moveTo(leftArmX + s * 0.12, leftArmY);
-        ctx.arc(leftArmX, leftArmY, s * 0.12, 0, TAU);
-        ctx.moveTo(rightArmX + s * 0.12, rightArmY);
-        ctx.arc(rightArmX, rightArmY, s * 0.12, 0, TAU);
-        ctx.moveTo(s * 0.38, 0);
-        ctx.ellipse(0, 0, s * 0.38, s * 0.22, 0, 0, TAU);
-        ctx.moveTo(s * 0.22, 0);
-        ctx.arc(0, 0, s * 0.22, 0, TAU);
-        ctx.moveTo(s * 0.08, -s * 0.22);
-        ctx.arc(0, -s * 0.22, s * 0.08, 0, TAU);
-        ctx.fill();
+        sbFill(ctx, ShadowLighting.style(sh), () => {
+          legs(); shoes(); foreArms(); upperArms(); hands();
+          sbAddTorso(ctx, s);
+          sbAddCircle(ctx, 0, 0, s * 0.19);
+          sbAddCircle(ctx, 0, -s * 0.19, s * 0.06);
+        });
       }
     }
-    }
+  }
 }
 
 class Player extends Pedestrian {
@@ -1963,20 +2040,12 @@ this.drawBaseBody(
 if (isFiring) {
     const s = this.size;
 
-    ctx.strokeStyle = "#222222";
-    ctx.lineWidth = Math.max(2, s * 0.10);
-    ctx.lineCap = "round";
-
-    ctx.beginPath();
-    ctx.moveTo(
-        s * 0.28,
-        -s * 0.48
-    );
-    ctx.lineTo(
-        s * 0.28,
-        -s * 0.78
-    );
-    ctx.stroke();
+    // Pistol: slide, grip and a lit top edge
+    ctx.fillStyle = "#17181b";
+    ctx.fillRect(s * 0.23, -s * 0.80, s * 0.10, s * 0.32);
+    ctx.fillRect(s * 0.23, -s * 0.54, s * 0.15, s * 0.09);
+    ctx.fillStyle = "#8a9099";
+    ctx.fillRect(s * 0.265, -s * 0.78, s * 0.03, s * 0.24);
 
     // Small muzzle flash.
     if (this.policeFiringTimer > 5) {
@@ -2349,6 +2418,398 @@ if (this.path && this.pathIndex < this.path.length) {
 }
 
 
+
+// ============================================================================
+// VEHICLE ART (drawing only)
+// Bodies are rendered once into small cached sprites, then stamped each frame.
+// Nose is -y. Everything stays inside width x length (mirrors stick out ~1px).
+// y values below are fractions of half-length, x values of half-width.
+// ============================================================================
+const SB_CAR_SCALE = 5;   // sprite pixels per world unit
+const SB_CAR_PAD = 4;
+const sbCarSprites = new Map();
+const sbCarShapes = new Map();
+
+const SB_CAR_SPECS = {
+  "Commuter, Sedan":  { nose: 0.72, tail: 0.80, nr: 4, tr: 3, ws: [-0.40, -0.14, 0.82, 0.70], rear: [0.30, 0.52, 0.70, 0.80], wheels: [-0.60, 0.60] },
+  "Ranger, SUV":      { nose: 0.86, tail: 0.92, nr: 3, tr: 2.5, ws: [-0.46, -0.24, 0.86, 0.76], rear: [0.70, 0.86, 0.76, 0.82], wheels: [-0.63, 0.62] },
+  "Sprint, Hatchback":{ nose: 0.70, tail: 0.86, nr: 4, tr: 3, ws: [-0.42, -0.12, 0.82, 0.70], rear: [0.56, 0.82, 0.70, 0.76], wheels: [-0.60, 0.60] },
+  "Falcon, Sports":   { nose: 0.50, tail: 0.92, nr: 5, tr: 2.5, ws: [-0.24, 0.06, 0.76, 0.56], rear: [0.30, 0.50, 0.56, 0.62], wheels: [-0.58, 0.60] },
+  "Porter, Van":      { nose: 0.80, tail: 0.95, nr: 4, tr: 1.5, ws: [-0.78, -0.55, 0.86, 0.80], rear: null, wheels: [-0.66, 0.66] },
+  "Hauler, Truck":    { nose: 0.92, tail: 0.92, nr: 2.5, tr: 1, ws: [-0.92, -0.76, 0.84, 0.82], rear: null, wheels: [-0.73, 0.48, 0.74] },
+};
+
+function sbRoundPoly(path, pts) {
+  const n = pts.length;
+  path.moveTo((pts[n - 1][0] + pts[0][0]) / 2, (pts[n - 1][1] + pts[0][1]) / 2);
+  for (let i = 0; i < n; i++) {
+    const p = pts[i], q = pts[(i + 1) % n];
+    path.arcTo(p[0], p[1], q[0], q[1], p[2] || 0);
+  }
+  path.closePath();
+}
+
+function sbCarShape(car) {
+  let g = sbCarShapes.get(car.type);
+  if (g) return g;
+  const sp = SB_CAR_SPECS[car.type] || SB_CAR_SPECS["Commuter, Sedan"];
+  const hw = car.width / 2, hl = car.length / 2, bw = hw - 0.8;
+  const X = (f) => f * bw, Y = (f) => f * hl;
+  const body = new Path2D(), glass = new Path2D(), silhouette = new Path2D();
+  const quad = (p, y0, y1, w0, w1) => sbRoundPoly(p, [[-X(w0), Y(y0), 1], [X(w0), Y(y0), 1], [X(w1), Y(y1), 1], [-X(w1), Y(y1), 1]]);
+
+  if (car.type === "Hauler, Truck") {
+    sbRoundPoly(body, [[-X(sp.nose), -hl, sp.nr], [X(sp.nose), -hl, sp.nr], [bw, Y(-0.86), 2], [bw, Y(-0.53), 1], [-bw, Y(-0.53), 1], [-bw, Y(-0.86), 2]]);
+    sbRoundPoly(body, [[-bw, Y(-0.47), 1], [bw, Y(-0.47), 1], [bw, hl, 1], [-bw, hl, 1]]);
+  } else {
+    const sports = car.type === "Falcon, Sports";
+    sbRoundPoly(body, [
+      [-X(sp.nose), -hl, sp.nr], [X(sp.nose), -hl, sp.nr],
+      [bw, Y(-0.66), 5], [sports ? X(0.86) : bw, Y(0.02), 6], [bw, Y(0.62), 5],
+      [X(sp.tail), hl, sp.tr], [-X(sp.tail), hl, sp.tr],
+      [-bw, Y(0.62), 5], [sports ? -X(0.86) : -bw, Y(0.02), 6], [-bw, Y(-0.66), 5],
+    ]);
+  }
+  quad(glass, sp.ws[0], sp.ws[1], sp.ws[2], sp.ws[3]);
+  if (sp.rear) quad(glass, sp.rear[0], sp.rear[1], sp.rear[2], sp.rear[3]);
+
+  const wheels = [];
+  const wl = Math.min(8, car.length * 0.19);
+  for (const f of sp.wheels) for (const side of [-1, 1]) wheels.push([side < 0 ? -hw : hw - 2.6, Y(f) - wl / 2, 2.6, wl]);
+  silhouette.addPath(body);
+  for (const w of wheels) silhouette.rect(w[0], w[1], w[2], w[3]);
+
+  const lampW = Math.max(2.6, bw * 0.34);
+  g = { sp, hw, hl, bw, X, Y, body, glass, silhouette, wheels,
+        tail: { x: X(sp.tail) - lampW - 0.5, w: lampW, y: hl - 2, h: 1.7 } };
+  sbCarShapes.set(car.type, g);
+  return g;
+}
+
+function sbBuildCarSprite(car, state) {
+  const g = sbCarShape(car);
+  const { sp, hw, hl, bw, X, Y } = g;
+  const S = SB_CAR_SCALE;
+  const cv = document.createElement("canvas");
+  cv.width = Math.ceil((car.width + SB_CAR_PAD * 2) * S);
+  cv.height = Math.ceil((car.length + SB_CAR_PAD * 2) * S);
+  const c = cv.getContext("2d");
+  c.scale(S, S);
+  c.translate(hw + SB_CAR_PAD, hl + SB_CAR_PAD);
+
+  const wreck = state === 2;
+  const paint = wreck ? "#3a3a3a" : car.color;
+  const type = car.type, police = car.isPolice;
+  const truck = type === "Hauler, Truck", van = type === "Porter, Van";
+  const suv = type === "Ranger, SUV", hatch = type === "Sprint, Hatchback";
+  const sports = type === "Falcon, Sports", sedan = !truck && !van && !suv && !hatch && !sports;
+
+  let seed = car.width * 977 + car.length * 131;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const rect = (x, y, w, h, fill) => { c.fillStyle = fill; c.fillRect(x, y, w, h); };
+  const line = (x0, y0, x1, y1, style, width = 0.45) => {
+    c.strokeStyle = style; c.lineWidth = width;
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+  };
+  const poly = (pts, fill, edge) => {
+    const p = new Path2D();
+    sbRoundPoly(p, pts);
+    c.fillStyle = fill; c.fill(p);
+    if (edge) { c.strokeStyle = edge; c.lineWidth = 0.45; c.stroke(p); }
+  };
+  const panel = (x, y, w, h, fill, r = 1.2, edge) => poly([[x, y, r], [x + w, y, r], [x + w, y + h, r], [x, y + h, r]], fill, edge);
+
+  // Tyres
+  for (const w of g.wheels) {
+    panel(w[0], w[1], w[2], w[3], "#101113", 0.9);
+    for (let y = w[1] + 1; y < w[1] + w[3] - 0.5; y += 1.3) line(w[0], y, w[0] + w[2], y, "#34363a", 0.35);
+  }
+  if (truck) rect(-bw * 0.45, Y(-0.56), bw * 0.9, hl * 0.12, "#1b1c1f");   // chassis / coupling
+
+  // Painted shell
+  c.fillStyle = paint;
+  c.fill(g.body);
+  c.save();
+  c.clip(g.body);
+  const side = c.createLinearGradient(-bw, 0, bw, 0);
+  side.addColorStop(0, "rgba(0,0,0,0.42)");
+  side.addColorStop(0.18, "rgba(0,0,0,0.06)");
+  side.addColorStop(0.38, "rgba(255,255,255,0.20)");
+  side.addColorStop(0.62, "rgba(255,255,255,0.05)");
+  side.addColorStop(0.82, "rgba(0,0,0,0.08)");
+  side.addColorStop(1, "rgba(0,0,0,0.42)");
+  c.fillStyle = side;
+  c.fillRect(-hw, -hl, car.width, car.length);
+  // Paint flake and road grime
+  for (let i = 0, n = car.width * car.length * 1.1; i < n; i++) {
+    const y = (rnd() * 2 - 1) * hl;
+    rect((rnd() * 2 - 1) * bw, y, 0.45, 0.45, rnd() < 0.5 ? "rgba(255,255,255,0.13)" : "rgba(0,0,0,0.13)");
+  }
+  rect(-bw, hl - 2.6, bw * 2, 2.6, "rgba(60,45,30,0.14)");
+  c.restore();
+  c.strokeStyle = "rgba(0,0,0,0.75)";
+  c.lineWidth = 0.6;
+  c.stroke(g.body);
+
+  // Bumpers
+  rect(-X(sp.nose) + 1.5, -hl + 0.25, (X(sp.nose) - 1.5) * 2, 1, "rgba(0,0,0,0.45)");
+  rect(-X(sp.tail) + 1, hl - 0.9, (X(sp.tail) - 1) * 2, 0.7, "rgba(0,0,0,0.5)");
+
+  const seam = "rgba(0,0,0,0.38)", lit = "rgba(255,255,255,0.22)";
+  const ws = sp.ws;
+
+  // Mirrors
+  const my = Y(ws[0]) + 1;
+  for (const d of [-1, 1]) {
+    poly([[d * (bw - 0.4), my, 0.3], [d * (hw + 1.1), my + 0.6, 0.7], [d * (hw + 1.1), my + 2.1, 0.7], [d * (bw - 0.4), my + 1.6, 0.3]], paint, "rgba(0,0,0,0.7)");
+  }
+
+  // Cabin surround: pillars + side windows
+  const cabinEnd = sp.rear ? sp.rear[1] : van ? -0.30 : -0.55;
+  if (!truck) {
+    const rw = sp.rear ? sp.rear[3] : ws[3];
+    poly([[-X(ws[2]) - 0.5, Y(ws[0]) + 0.8, 1.5], [-X(ws[3]) + 0.3, Y(ws[1]), 1], [X(ws[3]) - 0.3, Y(ws[1]), 1], [X(ws[2]) + 0.5, Y(ws[0]) + 0.8, 1.5],
+          [X(rw) + 0.6, Y(cabinEnd) - 0.4, 1.5], [-X(rw) - 0.6, Y(cabinEnd) - 0.4, 1.5]], wreck ? "#151515" : "#152029");
+  }
+
+  // Glass
+  const glassGrad = c.createLinearGradient(-bw, Y(ws[0]), bw, Y(ws[1]));
+  glassGrad.addColorStop(0, wreck ? "#141414" : "#5d7f96");
+  glassGrad.addColorStop(0.5, wreck ? "#1c1c1c" : "#1f3242");
+  glassGrad.addColorStop(1, wreck ? "#101010" : "#0f1a24");
+  c.fillStyle = glassGrad;
+  c.fill(g.glass);
+  c.strokeStyle = "rgba(0,0,0,0.8)";
+  c.lineWidth = 0.55;
+  c.stroke(g.glass);
+
+  // Windscreen wipers
+  line(-X(ws[2]) * 0.65, Y(ws[0]) - 0.6, -X(ws[2]) * 0.05, Y(ws[0]) - 1.7, "#05070a", 0.45);
+  line(X(ws[2]) * 0.15, Y(ws[0]) - 0.6, X(ws[2]) * 0.7, Y(ws[0]) - 1.7, "#05070a", 0.45);
+
+  // Roof
+  const roofBox = (y0, y1, w, fill) => {
+    panel(-X(w), Y(y0), X(w) * 2, Y(y1) - Y(y0), fill || paint, 2, "rgba(0,0,0,0.6)");
+    if (!fill) panel(-X(w) * 0.55, Y(y0) + 1, X(w) * 0.7, Y(y1) - Y(y0) - 2, "rgba(255,255,255,0.15)", 1.5);
+  };
+
+  // Bonnet creases (not on the truck / van noses)
+  if (!truck && !van) {
+    for (const d of [-1, 1]) {
+      line(d * X(sp.nose) * 0.55, -hl + 2, d * X(ws[2]) * 0.72, Y(ws[0]) - 1.2, seam);
+      line(d * X(sp.nose) * 0.55 - d * 0.5, -hl + 2, d * X(ws[2]) * 0.72 - d * 0.5, Y(ws[0]) - 1.2, lit, 0.35);
+    }
+  }
+
+  if (sedan) {
+    roofBox(ws[1], sp.rear[0], 0.74);
+    line(-bw * 0.72, Y(0.62), bw * 0.72, Y(0.62), seam);                  // boot lid
+    line(-bw * 0.72, Y(0.62) + 0.45, bw * 0.72, Y(0.62) + 0.45, lit, 0.35);
+    rect(-0.4, Y(0.40), 0.8, 2.2, "#0c0d0f");                             // aerial fin
+  } else if (hatch) {
+    roofBox(ws[1], sp.rear[0], 0.74);
+    panel(-bw * 0.5, Y(0.50), bw, 1.3, "#111316", 0.5);                   // roof spoiler
+    line(-bw * 0.1, Y(0.80), bw * 0.45, Y(0.62), "#05070a");              // rear wiper
+  } else if (suv) {
+    roofBox(ws[1], sp.rear[0], 0.80);
+    for (const d of [-1, 1]) {
+      panel(d * X(0.66) - 0.6, Y(-0.18), 1.2, Y(0.62) - Y(-0.18), "#17181b", 0.6);
+      rect(d * X(0.66) - 0.2, Y(-0.14), 0.4, Y(0.58) - Y(-0.14), "#8d939b");
+      rect(d < 0 ? -bw : bw - 0.9, Y(-0.30), 0.9, hl * 1.0, "#14161a");   // running boards
+    }
+    if (!police) {
+      panel(-bw * 0.42, Y(-0.02), bw * 0.84, hl * 0.30, "rgba(8,14,22,0.88)", 1.2, "#6f7781");  // sunroof
+    }
+  } else if (sports) {
+    // Racing stripes, small cockpit roof, engine louvres, wing
+    for (const d of [-1, 1]) rect(d * bw * 0.2 - 0.7, -hl + 1, 1.4, Y(ws[0]) - (-hl + 1) - 1, "rgba(255,255,255,0.75)");
+    roofBox(ws[1], sp.rear[0], 0.58);
+    for (const d of [-1, 1]) {
+      rect(d * bw * 0.2 - 0.7, Y(ws[1]), 1.4, Y(sp.rear[0]) - Y(ws[1]), "rgba(255,255,255,0.75)");
+      poly([[d * bw * 0.92, Y(0.16), 0.3], [d * bw * 0.68, Y(0.36), 0.3], [d * bw * 0.92, Y(0.44), 0.3]], "#0d0e10");   // side intakes
+      poly([[d * X(sp.nose) * 0.95, -hl + 1.4, 0.4], [d * X(sp.nose) * 0.45, -hl + 1.2, 0.4], [d * X(sp.nose) * 0.62, -hl + 2.8, 0.4]], "#0d0e10");
+    }
+    for (let i = 0; i < 3; i++) rect(-bw * 0.45, Y(0.55) + i * 1.3, bw * 0.9, 0.55, "#0d0e10");
+    for (const d of [-1, 1]) rect(d * bw * 0.55 - 0.45, hl - 4.6, 0.9, 2, "#0d0e10");
+    panel(-hw, hl - 4.3, car.width, 1.9, "#14161a", 0.8);
+    rect(-hw + 1, hl - 4.1, car.width - 2, 0.45, "rgba(255,255,255,0.3)");
+  } else if (van) {
+    roofBox(ws[1], 0.96, 0.90);
+    for (let i = -2; i <= 2; i++) {                                       // roof ribs
+      rect(i * bw * 0.3 - 0.5, Y(-0.34), 0.55, hl * 1.20, "rgba(0,0,0,0.20)");
+      rect(i * bw * 0.3 + 0.05, Y(-0.34), 0.4, hl * 1.20, lit);
+    }
+    panel(-bw * 0.35, Y(-0.50), bw * 0.7, 3, "#c9cdd2", 0.8, "rgba(0,0,0,0.55)");   // vent
+    line(0, Y(0.90), 0, hl - 0.4, seam, 0.6);                             // rear doors
+    for (let i = 0; i < 3; i++) rect(-bw * 0.35, -hl + 2 + i * 0.9, bw * 0.7, 0.4, "#0d0e10");
+  } else if (truck) {
+    roofBox(ws[1], -0.56, 0.86);
+    panel(-bw * 0.6, Y(-0.66), bw * 1.2, hl * 0.09, paint, 1.5, "rgba(0,0,0,0.6)");  // air deflector
+    for (const d of [-1, 1]) rect(d * bw * 0.6 - 0.5, Y(ws[1]) + 0.5, 1, 1, "#ffb12b");
+    for (let i = 0; i < 4; i++) rect(-bw * 0.4, -hl + 0.8 + i * 0.6, bw * 0.8, 0.25, "#c8ccd1");
+    // Cargo box
+    const y0 = Y(-0.47) + 0.9, y1 = hl - 2.4;
+    panel(-bw + 0.9, y0, (bw - 0.9) * 2, y1 - y0, wreck ? "#2b2b2b" : "rgba(235,238,240,0.82)", 1, "rgba(0,0,0,0.55)");
+    for (let y = y0 + 3; y < y1 - 1; y += 3.4) {
+      line(-bw + 1.3, y, bw - 1.3, y, "rgba(0,0,0,0.22)", 0.55);
+      line(-bw + 1.3, y + 0.6, bw - 1.3, y + 0.6, "rgba(255,255,255,0.5)", 0.4);
+    }
+    for (let i = 0; i < 90; i++) rect((rnd() * 2 - 1) * (bw - 1.4), y0 + rnd() * (y1 - y0 - 0.6), 0.5, 0.5, "rgba(70,60,50,0.22)");
+    for (const d of [-1, 1]) rect(d * (bw - 0.9) - 0.4, y0 + 1, 0.8, y1 - y0 - 2, paint);
+  }
+
+  // Door seams and handles
+  if (!truck && !sports) {
+    for (const d of [-1, 1]) {
+      for (const f of van ? [-0.55, -0.28] : [-0.14, 0.22]) {
+        line(d * bw, Y(f), d * (bw - 1.7), Y(f), seam);
+        rect(d * (bw - 1) - 0.3, Y(f) + 0.9, 0.6, 1.5, "#d5d9de");
+      }
+    }
+  }
+
+  // Police livery: white doors and roof, push bar, lettering
+  if (police && !wreck) {
+    for (const d of [-1, 1]) rect(d < 0 ? -bw + 0.3 : bw - 2.6, Y(-0.22), 2.3, hl * 0.60, "#eef1f4");
+    roofBox(ws[1], sp.rear[0], suv ? 0.78 : 0.72, "#eef1f4");
+    rect(-bw * 0.55, -hl, bw * 1.1, 0.8, "#9aa0a8");
+    for (const d of [-1, 1]) rect(d * bw * 0.35 - 0.4, -hl, 0.8, 2, "#9aa0a8");
+    c.fillStyle = "#14161b";
+    c.font = "bold 3px Arial";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText("POLICE", 0, suv ? Y(0.42) : Y(0.74), bw * 1.3);
+  }
+
+  // Lamps (unlit lenses; the lit ones are drawn above the night layer)
+  for (const d of [-1, 1]) {
+    panel(d * (hw * 2 / 3) - 1.7, -hl + 0.5, 3.4, 1.7, wreck ? "#222" : "#fff6cf", 0.7, "rgba(0,0,0,0.7)");
+    const t = g.tail;
+    panel(d < 0 ? -t.x - t.w : t.x, t.y, t.w, t.h, wreck ? "#222" : "#9e151b", 0.6, "rgba(0,0,0,0.7)");
+  }
+  panel(-2.2, hl - 1.7, 4.4, 1.2, wreck ? "#333" : "#e9e6d8", 0.3);       // number plate
+
+  // Damage
+  if (state === 1) {
+    for (const [x, y, r] of [[bw * 0.45, -hl * 0.55, 3], [-bw * 0.65, 2, 2.2]]) {
+      c.fillStyle = "rgba(0,0,0,0.42)";
+      c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+      for (let i = 0; i < 5; i++) line(x, y, x + (rnd() - 0.5) * r * 3, y + (rnd() - 0.5) * r * 3, i % 2 ? "rgba(225,225,225,0.55)" : "rgba(0,0,0,0.6)", 0.35);
+    }
+    for (let i = 0; i < 6; i++) line(0, Y(ws[0]) - 2, (rnd() - 0.5) * bw * 1.4, Y(ws[1]) + rnd() * 2, "rgba(220,240,255,0.55)", 0.25);
+  } else if (wreck) {
+    c.save();
+    c.clip(g.body);
+    for (let i = 0; i < 40; i++) {
+      c.fillStyle = i % 5 ? "rgba(0,0,0,0.35)" : "rgba(150,80,35,0.35)";
+      c.beginPath(); c.arc((rnd() * 2 - 1) * bw, (rnd() * 2 - 1) * hl, 0.6 + rnd() * 2.8, 0, Math.PI * 2); c.fill();
+    }
+    c.restore();
+  }
+  return cv;
+}
+
+function sbCarSprite(car, state) {
+  const key = car.type + "|" + car.color + "|" + (car.isPolice ? 1 : 0) + "|" + state;
+  let cv = sbCarSprites.get(key);
+  if (!cv) {
+    if (sbCarSprites.size > 120) sbCarSprites.clear();
+    cv = sbBuildCarSprite(car, state);
+    sbCarSprites.set(key, cv);
+  }
+  return cv;
+}
+
+// Sky reflections that slide over the paint and glass as the car moves or turns.
+function sbDrawCarReflections(ctx, car) {
+  const g = sbCarShape(car);
+  const span = car.length * 1.8;
+  const travel = car.x * 0.55 + car.y * 0.4 + car.angle * 9;
+  const y = (((travel % span) + span) % span) - span / 2;
+  const band = (offset, thick, alpha) => {
+    ctx.fillStyle = "rgba(225,242,255," + alpha + ")";
+    ctx.beginPath();
+    ctx.moveTo(-g.hw, offset);
+    ctx.lineTo(g.hw, offset - car.width * 0.7);
+    ctx.lineTo(g.hw, offset - car.width * 0.7 + thick);
+    ctx.lineTo(-g.hw, offset + thick);
+    ctx.fill();
+  };
+  ctx.save();
+  ctx.clip(g.body);
+  band(y, car.length * 0.12, 0.13);
+  band(y + car.length * 0.19, car.length * 0.035, 0.18);
+  ctx.clip(g.glass);                 // glass catches more light than paint
+  band(y, car.length * 0.12, 0.30);
+  band(y + car.length * 0.19, car.length * 0.035, 0.42);
+  ctx.restore();
+}
+
+// Soft round glow, built once per colour.
+const sbGlowSprites = {};
+function sbGlow(rgb) {
+  let cv = sbGlowSprites[rgb];
+  if (cv) return cv;
+  cv = document.createElement("canvas");
+  cv.width = cv.height = 64;
+  const c = cv.getContext("2d");
+  const gr = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, "rgba(" + rgb + ",0.85)");
+  gr.addColorStop(0.35, "rgba(" + rgb + ",0.35)");
+  gr.addColorStop(1, "rgba(" + rgb + ",0)");
+  c.fillStyle = gr;
+  c.fillRect(0, 0, 64, 64);
+  return (sbGlowSprites[rgb] = cv);
+}
+
+// Tail, brake and reverse lamps. Called from drawLights, so they sit on top of
+// the night overlay. Braking / reversing is read from the car, never written.
+function sbDrawTailLights(ctx, car) {
+  if (car.exploded || car.isParked) return;
+  const driven = typeof playerCar !== "undefined" && playerCar === car;
+  if (!driven && car.hasDriver === false) return;
+
+  const now = performance.now();
+  let st = car._sbTail;
+  if (!st) st = car._sbTail = { speed: car.speed, x: car.x, y: car.y, until: 0 };
+  const mag = Math.abs(car.speed || 0);
+  if (mag < Math.abs(st.speed || 0) - 0.012) st.until = now + 220;
+  const still = mag < 0.05 && Math.abs(car.x - st.x) + Math.abs(car.y - st.y) < 0.05;
+  st.speed = car.speed; st.x = car.x; st.y = car.y;
+
+  const braking = still || now < st.until;
+  const reversing = car.speed < -0.05 || (driven && car.moveDir === -1 && mag > 0.05);
+  const night = typeof ambientBrightness !== "undefined" && ambientBrightness < 0.75;
+  if (!night && !braking && !reversing) return;
+
+  const g = sbCarShape(car), t = g.tail;
+  for (const d of [-1, 1]) {
+    const x = d < 0 ? -t.x - t.w : t.x;
+    const cx = x + t.w / 2, cy = t.y + t.h / 2;
+    if (braking || night) {
+      const r = braking ? 8 : 5;
+      ctx.drawImage(sbGlow("255,35,25"), cx - r, cy - r + 1, r * 2, r * 2);
+      ctx.fillStyle = braking ? "#ff2a1f" : "#d3141b";
+      ctx.fillRect(x, t.y, t.w, t.h);
+      if (braking) {
+        ctx.fillStyle = "#ffd0c4";
+        ctx.fillRect(x + 0.5, t.y + 0.4, t.w - 1, t.h - 0.8);
+      }
+    }
+    if (reversing) {
+      const rx = d < 0 ? x + t.w - 1.3 : x;
+      ctx.drawImage(sbGlow("230,240,255"), rx - 3.5, cy - 3.5 + 1, 8, 8);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(rx, t.y, 1.3, t.h);
+    }
+  }
+  if (braking) {                       // high-mounted centre brake light
+    const sp = g.sp;
+    const y = sp.rear ? g.Y(sp.rear[0]) - 0.9 : g.hl - 3;
+    ctx.fillStyle = "#ff2a1f";
+    ctx.fillRect(-1.8, y, 3.6, 0.8);
+  }
+}
 
 // ============================================================================
 // VEHICLE OFF-ROAD RECOVERY HELPERS (road-only recovery, no teleporting)
@@ -3136,124 +3597,24 @@ if (typeof playerCar !== 'undefined' && playerCar && this.id === playerCar.id) r
     ctx.translate(this.x, this.y);
     ctx.rotate(this.angle);
 
+    // Body, glass, wheels and details (cached sprite). Dents below 60% health.
+    const sbState = this.exploded ? 2 : this.health < this.maxHealth * 0.6 ? 1 : 0;
+    ctx.drawImage(
+      sbCarSprite(this, sbState),
+      -this.width / 2 - SB_CAR_PAD,
+      -this.length / 2 - SB_CAR_PAD,
+      this.width + SB_CAR_PAD * 2,
+      this.length + SB_CAR_PAD * 2
+    );
 
-    ctx.fillStyle = this.exploded ? "#3a3a3a" : this.color;
-    ctx.fillRect(-this.width / 2, -this.length / 2, this.width, this.length);
+    if (!this.exploded && sbQualityOn("vehicleEffects")) sbDrawCarReflections(ctx, this);
 
-    // Visual Dents (Only below 60% health)
-    if (this.health < (this.maxHealth * 0.6) && !this.exploded) {
-      ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
-      ctx.beginPath(); ctx.arc(this.width / 4, -this.length / 4, 3, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(-this.width / 3, 2, 2, 0, Math.PI * 2); ctx.fill();
-    }
-
-    if (this.type === "Hauler, Truck") {
-      ctx.fillStyle = "#2c3e50";
-      ctx.fillRect(-this.width / 2 + 2, -this.length / 2 + 6, this.width - 4, this.length / 4);
-      ctx.fillStyle = "#1a252f";
-      ctx.fillRect(-this.width / 2 + 2, 0, this.width - 4, this.length / 2 - 2);
-    } 
-    else if (this.type === "Porter, Van") {
-      ctx.fillStyle = "#2c3e50";
-      ctx.fillRect(-this.width / 2 + 2, -this.length / 2 + 5, this.width - 4, this.length - 10);
-      ctx.fillStyle = "#34495e";
-      ctx.fillRect(-this.width / 2 + 3, -this.length / 2 + 6, this.width - 6, 5);
-      ctx.fillStyle = "#111111";
-      ctx.fillRect(-0.5, -this.length / 4, 1, this.length * 0.7);
-    }
-        else if (this.type === "Ranger, SUV") {
-            ctx.fillStyle = this.isPolice ? "#080808" : "#2c3e50";
-            ctx.fillRect(
-                -this.width / 2 + 2,
-                -this.length / 3,
-                this.width - 4,
-                this.length * 0.65
-            );
-
-            ctx.fillStyle = "#111111";
-            ctx.fillRect(
-                -this.width / 2 + 1,
-                -this.length / 6,
-                2,
-                this.length / 2
-            );
-            ctx.fillRect(
-                this.width / 2 - 3,
-                -this.length / 6,
-                2,
-                this.length / 2
-            );
-
-            if (this.isPolice) {
-                ctx.fillStyle = "#ffffff";
-                ctx.fillRect(
-                    -this.width / 2 + 1,
-                    -1,
-                    this.width - 2,
-                    5
-                );
-
-                ctx.fillStyle = "#e74c3c";
-                ctx.fillRect(
-                    -this.width / 2 + 2,
-                    -3,
-                    this.width / 2 - 2,
-                    3
-                );
-
-                ctx.fillStyle = "#3498db";
-                ctx.fillRect(
-                    0,
-                    -3,
-                    this.width / 2 - 2,
-                    3
-                );
-            }
-        }
-    else if (this.type === "Falcon, Sports") {
-      ctx.fillStyle = "#34495e";
-      ctx.fillRect(-this.width / 2 + 2, -this.length / 4, this.width - 4, this.length / 3);
-      ctx.fillStyle = "#2c3e50";
-      ctx.fillRect(-this.width / 2 - 2, this.length / 2 - 3, this.width + 4, 3);
-    } 
-    else if (this.type === "Sprint, Hatchback") {
-      ctx.fillStyle = "#34495e";
-      ctx.fillRect(-this.width / 2 + 2, -this.length / 4, this.width - 4, this.length * 0.55);
-      ctx.fillStyle = "#1a252f";
-      ctx.fillRect(-this.width / 2 + 3, this.length / 4 + 1, this.width - 6, 3);
-    }
-    else {
-      // Standard Commuter, Sedan Roof & Windows
-      ctx.fillStyle = "#2c3e50";
-      ctx.fillRect(-this.width / 2 + 2, -this.length / 6, this.width - 4, this.length / 3);
-      ctx.fillRect(-this.width / 2 + 2, this.length / 4, this.width - 4, this.length / 8);
-
-      // POLICE CAR CUSTOM THEMED GRAPHICS
-      if (this.isPolice) {
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(-this.width / 2 + 3, -this.length / 8, this.width - 6, this.length / 4);
-
-        ctx.fillStyle = "#e74c3c"; // Red
-        ctx.fillRect(-this.width / 2 + 2, -2, this.width / 2 - 2, 4);
-        ctx.fillStyle = "#3498db"; // Blue
-        ctx.fillRect(0, -2, this.width / 2 - 2, 4);
-      }
-    }
-
-    ctx.fillStyle = "rgba(255, 255, 220, 0.8)";
-    ctx.fillRect(-this.width / 2 + 1, -this.length / 2, 2, 1);
-    ctx.fillRect(this.width / 2 - 3, -this.length / 2, 2, 1);
-
-    ctx.fillStyle = "#ff3333";
-    ctx.fillRect(-this.width / 2 + 1, this.length / 2 - 2, 3, 2);
-    ctx.fillRect(this.width / 2 - 4, this.length / 2 - 2, 3, 2);
-
-    // Daytime shadow lighting: darken the body only (smoke / sparks below stay as they are).
+    // Daytime shadow lighting: darken the vehicle only (smoke / sparks below stay as they are).
     if (window.ShadowLighting) {
       const sh = ShadowLighting.car(this);
       if (sh > 0.01) {
         ctx.fillStyle = ShadowLighting.style(sh);
-        ctx.fillRect(-this.width / 2, -this.length / 2, this.width, this.length);
+        ctx.fill(sbCarShape(this).silhouette);
       }
     }
 
@@ -3434,22 +3795,16 @@ if (sbFxOnL && this.exploded) {
                 : `rgba(255, 30, 30, ${bulbAlpha})`;
         }
 
-        // Draw lightbar bulbs
-        ctx.fillStyle = leftColor;
-        ctx.fillRect(
-            -this.width / 2 + 2,
-            -2,
-            this.width / 2 - 2,
-            4
-        );
-
-        ctx.fillStyle = rightColor;
-        ctx.fillRect(
-            0,
-            -2,
-            this.width / 2 - 2,
-            4
-        );
+        // Lightbar: housing, two lenses, centre speaker
+        ctx.fillStyle = "#101216";
+        ctx.fillRect(-this.width / 2 + 1.2, -2.6, this.width - 2.4, 5.2);
+        ctx.fillStyle = this.exploded ? "#333333" : leftColor;
+        ctx.fillRect(-this.width / 2 + 2, -2, this.width / 2 - 3, 4);
+        ctx.fillStyle = this.exploded ? "#333333" : rightColor;
+        ctx.fillRect(1, -2, this.width / 2 - 3, 4);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+        ctx.fillRect(-this.width / 2 + 2.6, -1.5, this.width / 2 - 4.2, 0.9);
+        ctx.fillRect(1.6, -1.5, this.width / 2 - 4.2, 0.9);
 
         // Radial glow
         if (isFlashing &&
@@ -3583,6 +3938,8 @@ if (sbFxOnL && this.exploded) {
 
       ctx.restore();
     }
+
+    sbDrawTailLights(ctx, this);
 
     ctx.restore();
   }
