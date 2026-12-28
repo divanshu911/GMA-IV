@@ -1,11 +1,12 @@
-console.log("shadows.js: height-aware sun shadows");
+console.log("shadows.js: height-aware sun shadows (footprints from the collision map)");
 (function () {
   const PXM = 6, HMAX = 255, CS = 0.5, RES = 0.5, SUNRISE = 5.5, SUNSET = 19.5, D = Math.PI / 180;
+  const CELL = 2, MIN_ELEV = 35, NOON_ELEV = 65, WALL_M = 3;
   const cv = document.createElement('canvas');
   const gl = cv.getContext('webgl2', { premultipliedAlpha: true, antialias: false });
   if (!gl) { console.warn('Shadows need WebGL2'); }
 
-  let heights = {}, buildings = null, trees = null, cached = null;
+  let heights = {}, buildings = null, world = null, cached = null;
   fetch('building_heights.json').then(r => r.json()).then(list => {
     buildings = [];
     for (const b of list) b.polygon.length ? buildings.push(b) : heights[b.type] = b.height_m;
@@ -23,9 +24,10 @@ console.log("shadows.js: height-aware sun shadows");
     gl.linkProgram(p);
     return p;
   }
-  let geo, comp, buf, vao, U = {};
+  let geo, comp, moving, fixed, U = {};
   function init() {
-    geo = prog('in vec3 a; uniform mat3 m; out float h; void main(){h=a.z; gl_Position=vec4((m*vec3(a.xy,1)).xy,0,1);}',
+    geo = prog(// a = x, y, height, s. s = 1 marks a vertex that slides to the tip of the shadow (height 0).
+      'in vec4 a; uniform mat3 m; uniform vec2 sweep; out float h; void main(){h=a.z*(1.-a.w); gl_Position=vec4((m*vec3(a.xy+sweep*a.z*a.w,1)).xy,0,1);}',
       'in float h; out vec4 o; void main(){o=vec4(h/255.,0,0,1);}');
     comp = prog('void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); gl_Position=vec4(p*2.-1.,0,1);}',
       `uniform sampler2D sS,sR,dS,dR; uniform mat3 inv; uniform vec2 size,world; uniform float k; out vec4 o;
@@ -37,11 +39,15 @@ console.log("shadows.js: height-aware sun shadows");
          float a=k*.25*(test(f+vec2(.7,.3))+test(f+vec2(-.3,.7))+test(f+vec2(-.7,-.3))+test(f+vec2(.3,-.7)));
          o=vec4(vec3(.02,.04,.1)*a,a); }`);
     for (const n of ['sS', 'sR', 'dS', 'dR', 'inv', 'size', 'world', 'k']) U[n] = gl.getUniformLocation(comp, n);
-    U.m = gl.getUniformLocation(geo, 'm');
-    buf = gl.createBuffer(); vao = gl.createVertexArray();
+    U.m = gl.getUniformLocation(geo, 'm'); U.sweep = gl.getUniformLocation(geo, 'sweep');
+    moving = vertexArray(); fixed = vertexArray();
+  }
+  function vertexArray() {
+    const buf = gl.createBuffer(), vao = gl.createVertexArray();
     gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     const loc = gl.getAttribLocation(geo, 'a');
-    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 0, 0);
+    return { buf, vao };
   }
   function target(w, h) {
     const tex = gl.createTexture(), fb = gl.createFramebuffer();
@@ -54,28 +60,25 @@ console.log("shadows.js: height-aware sun shadows");
     return { tex, fb, w, h };
   }
 
-  // occluder = { p: [[x,y],...] convex, h: height in px }
-  function mesh(list, sweep) {
-    const v = [];
-    for (const { p, h } of list) {
-      for (let i = 1; i < p.length - 1; i++) for (const q of [p[0], p[i], p[i + 1]]) v.push(q[0], q[1], h);
-      if (!sweep) continue;
-      const ox = sweep[0] * h, oy = sweep[1] * h;
-      for (let i = 0; i < p.length; i++) {
-        const a = p[i], b = p[(i + 1) % p.length];
-        v.push(a[0], a[1], h, b[0], b[1], h, b[0] + ox, b[1] + oy, 0,
-               a[0], a[1], h, b[0] + ox, b[1] + oy, 0, a[0] + ox, a[1] + oy, 0);
-      }
-    }
-    return new Float32Array(v);
+  // Footprint triangles for one convex occluder, plus (into `edges`) the quads that sweep its outline.
+  function quad(edges, ax, ay, bx, by, h) {
+    edges.push(ax, ay, h, 0, bx, by, h, 0, bx, by, h, 1, ax, ay, h, 0, bx, by, h, 1, ax, ay, h, 1);
   }
-  function paint(t, data, m) {
+  function mesh(list) {
+    const fill = [], edges = [];
+    for (const { p, h } of list) {
+      for (let i = 1; i < p.length - 1; i++) for (const q of [p[0], p[i], p[i + 1]]) fill.push(q[0], q[1], h, 0);
+      p.forEach((a, i) => { const b = p[(i + 1) % p.length]; quad(edges, a[0], a[1], b[0], b[1], h); });
+    }
+    return { data: new Float32Array(fill.concat(edges)), fill: fill.length / 4 };
+  }
+  // Draws `count` vertices of the bound vertex array into target t, keeping the highest value.
+  function paint(t, count, m, sweep) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.viewport(0, 0, t.w, t.h);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.useProgram(geo); gl.uniformMatrix3fv(U.m, false, m);
+    gl.useProgram(geo); gl.uniformMatrix3fv(U.m, false, m); gl.uniform2f(U.sweep, sweep[0], sweep[1]);
     gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
-    gl.drawArrays(gl.TRIANGLES, 0, data.length / 3);
+    gl.drawArrays(gl.TRIANGLES, 0, count);
   }
 
   const height = m => Math.min(HMAX, m * PXM);
@@ -84,34 +87,112 @@ console.log("shadows.js: height-aware sun shadows");
     return { h: height(m), p: [[-x, -y], [x, -y], [x, y], [-x, y]].map(([a, b]) => [cx + a * c - b * s, cy + a * s + b * c]) };
   }
 
-  // One-time tree pick: blocked on the collision map, green on the art, outside every building.
-  function findTrees() {
-    if (!mapImage.complete || !collisionData || !mapWidth) return null;
-    const step = 6, w = Math.ceil(mapWidth / step), h = Math.ceil(mapHeight / step);
-    const read = img => {
-      const c = document.createElement('canvas'); c.width = w; c.height = h;
-      const x = c.getContext('2d', { willReadFrequently: true });
-      x.imageSmoothingEnabled = false; x.drawImage(img, 0, 0, w, h); return x;
-    };
-    const art = read(mapImage).getImageData(0, 0, w, h).data;
-    const col = read(collisionCanvas).getImageData(0, 0, w, h).data;
-    const mask = read(document.createElement('canvas').getContext('2d').canvas);
-    mask.clearRect(0, 0, w, h);
-    for (const b of buildings) {
-      mask.beginPath(); b.polygon.forEach(q => mask.lineTo(q[0] / step, q[1] / step)); mask.closePath();
-      mask.lineWidth = 2; mask.fill(); mask.stroke();
+  // Building and tree shapes read straight from the collision map, so they match what is drawn.
+  // building_heights.json only supplies HEIGHTS: its boxes are offset and larger than the roofs.
+  function buildWorld(data, W, H, boxes, treeM) {
+    const w = Math.ceil(W / CELL), h = Math.ceil(H / CELL), n = w * h;
+    const kind = new Uint8Array(n), hgt = new Uint8Array(n), boxH = new Uint8Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (Math.min(H - 1, y * CELL + 1) * W + Math.min(W - 1, x * CELL + 1)) * 4;
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      if (r > 200 && g > 180 && b < 100) kind[y * w + x] = 1;                              // yellow: building
+      else if (r > 110 && r < 195 && g > 185 && b < 90) kind[y * w + x] = 2;              // light green: tree
     }
-    const used = mask.getImageData(0, 0, w, h).data, out = [];
-    for (let y = 0; y < h; y++) for (let x = 0, run = 0; x <= w; x++) {
-      const i = (y * w + x) * 4;
-      const tree = x < w && !used[i + 3] && art[i + 1] > art[i] + 4 && art[i + 1] > art[i + 2] + 8 && art[i + 1] < 140 &&
-        getTerrainType(col[i], col[i + 1], col[i + 2]) === 'BLOCKED';
-      if (tree) run++;
-      else if (run) {
-        out.push(box((x - run / 2) * step, (y + .5) * step, run * step, step, 0, heights.tree || 6)); run = 0;
+    const centres = boxes.map(b => {
+      const xs = b.polygon.map(q => q[0]), ys = b.polygon.map(q => q[1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      for (let y = Math.max(0, Math.round(y0 / CELL)); y < Math.min(h, y1 / CELL); y++)
+        boxH.fill(b.height_m, y * w + Math.max(0, Math.round(x0 / CELL)), y * w + Math.min(w, Math.round(x1 / CELL)));
+      return [(x0 + x1) / 2 / CELL, (y0 + y1) / 2 / CELL, b.height_m];
+    });
+    const flood = (inside, visit) => {
+      const seen = new Uint8Array(n);
+      for (let s = 0; s < n; s++) {
+        if (seen[s] || !inside(s)) continue;
+        const cells = [s]; seen[s] = 1;
+        for (let k = 0; k < cells.length; k++) {
+          const c = cells[k], x = c % w;
+          for (const d of [x > 0 ? c - 1 : -1, x < w - 1 ? c + 1 : -1, c - w, c + w])
+            if (d >= 0 && d < n && !seen[d] && inside(d)) { seen[d] = 1; cells.push(d); }
+        }
+        visit(cells);
+      }
+    };
+    // One height per connected roof: the most common box height under it (nearest box if none).
+    flood(c => kind[c] === 1, cells => {
+      const votes = {};
+      let sx = 0, sy = 0, best = 0, m = 0;
+      for (const c of cells) { sx += c % w; sy += (c / w) | 0; if (boxH[c]) votes[boxH[c]] = (votes[boxH[c]] || 0) + 1; }
+      for (const k in votes) if (votes[k] > best) { best = votes[k]; m = +k; }
+      if (!m) {
+        let near = Infinity;
+        for (const [x, y, v] of centres) {
+          const d = (x - sx / cells.length) ** 2 + (y - sy / cells.length) ** 2;
+          if (d < near) { near = d; m = v; }
+        }
+      }
+      for (const c of cells) hgt[c] = height(m);
+    });
+    // Thin boundary walls would otherwise get the height of the building they enclose.
+    const morph = (src, keep) => {
+      let cur = src;
+      for (const step of [1, w]) {
+        const out = new Uint8Array(n);
+        for (let c = 3 * w; c < n - 3 * w; c++) {
+          let count = 0;
+          for (let k = -3; k <= 3; k++) count += cur[c + k * step];
+          out[c] = keep(count) ? 1 : 0;
+        }
+        cur = out;
+      }
+      return cur;
+    };
+    const solid = kind.map(k => k === 1 ? 1 : 0);
+    const core = morph(morph(solid, v => v === 7), v => v > 0);
+    flood(c => solid[c] && !core[c], cells => {
+      if (cells.length > 400) for (const c of cells) hgt[c] = height(WALL_M);
+    });
+    for (let c = 0; c < n; c++) if (kind[c] === 2) hgt[c] = height(treeM);
+
+    // Fill: runs of equal height, joined down the rows into rectangles.
+    const fill = [], edges = [];
+    let open = new Map();
+    const close = (r, y) => {
+      const x0 = r.x0 * CELL, x1 = r.x1 * CELL, y0 = r.y * CELL, y1 = y * CELL, v = r.v;
+      fill.push(x0, y0, v, 0, x1, y0, v, 0, x1, y1, v, 0, x0, y0, v, 0, x1, y1, v, 0, x0, y1, v, 0);
+    };
+    for (let y = 0; y <= h; y++) {
+      const next = new Map();
+      for (let x = 0; y < h && x < w;) {
+        const v = hgt[y * w + x], x0 = x;
+        while (x < w && hgt[y * w + x] === v) x++;
+        if (!v) continue;
+        const key = x0 + ',' + x + ',' + v;
+        next.set(key, open.get(key) || { x0, x1: x, y, v });
+        open.delete(key);
+      }
+      for (const r of open.values()) close(r, y);
+      open = next;
+    }
+    // Outline: every side where a cell is higher than its neighbour, merged into straight runs.
+    const at = (x, y) => x < 0 || y < 0 || x >= w || y >= h ? 0 : hgt[y * w + x];
+    for (const flat of [true, false]) for (const side of [-1, 1]) {
+      for (let a = 0; a < (flat ? h : w); a++) {
+        let start = 0, v = 0;
+        for (let b = 0; b <= (flat ? w : h); b++) {
+          const x = flat ? b : a, y = flat ? a : b;
+          const here = at(x, y), edge = here > at(x + (flat ? 0 : side), y + (flat ? side : 0)) ? here : 0;
+          if (edge === v) continue;
+          if (v) {
+            const line = (a + (side > 0 ? 1 : 0)) * CELL;
+            if (flat) quad(edges, start * CELL, line, b * CELL, line, v);
+            else quad(edges, line, start * CELL, line, b * CELL, v);
+          }
+          start = b; v = edge;
+        }
       }
     }
-    return out;
+    return { data: new Float32Array(fill.concat(edges)), fill: fill.length / 4, w, h, hgt };
   }
 
   function movers() {
@@ -148,24 +229,27 @@ console.log("shadows.js: height-aware sun shadows");
     const hour = getCurrentGameHour();
     if (hour <= SUNRISE || hour >= SUNSET) return say('night');
     const t = (hour - SUNRISE) / (SUNSET - SUNRISE);
-    const elev = Math.max(14, 65 * Math.sin(Math.PI * t)) * D;
+    const elev = Math.max(MIN_ELEV, NOON_ELEV * Math.sin(Math.PI * t)) * D;
     const az = Math.atan2(.35, -Math.cos(Math.PI * t));     // west -> south -> east
     const len = 1 / Math.tan(elev);                          // length = height * len
     const sweep = [Math.cos(az) * len, Math.sin(az) * len];
     if (!geo) init();
-    if (!trees) try { trees = findTrees(); } catch (e) { console.warn("tree shadows off", e); trees = []; }
-    if (!trees) return say('waiting for map images');
-    gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    if (!world) {
+      if (!collisionData || !mapWidth) return say('waiting for the collision map');
+      world = buildWorld(collisionData, mapWidth, mapHeight, buildings, heights.tree || 6);
+    }
 
     if (!staticBuilt) {
       const w = Math.ceil(mapWidth * CS), h = Math.ceil(mapHeight * CS);
       sS = target(w, h); sR = target(w, h); staticBuilt = true;
+      gl.bindBuffer(gl.ARRAY_BUFFER, fixed.buf);
+      gl.bufferData(gl.ARRAY_BUFFER, world.data, gl.STATIC_DRAW);
     }
-    const world = [2 / mapWidth, 0, 0, 0, 2 / mapHeight, 0, -1, -1, 1];
+    const toMap = [2 / mapWidth, 0, 0, 0, 2 / mapHeight, 0, -1, -1, 1];
     if (!cached || Math.abs(az - cached.az) > .5 * D || Math.abs(elev - cached.elev) > .5 * D) {
-      const all = buildings.map(b => ({ p: b.polygon, h: height(b.height_m) })).concat(trees);
-      paint(sS, mesh(all, sweep), world);
-      paint(sR, mesh(all), world);
+      gl.bindVertexArray(fixed.vao);
+      paint(sS, world.data.length / 4, toMap, sweep);
+      paint(sR, world.fill, toMap, [0, 0]);
       cached = { az, elev };
     }
 
@@ -176,8 +260,11 @@ console.log("shadows.js: height-aware sun shadows");
     }
     const screen = [2 * M.a / W, -2 * M.b / H, 0, 2 * M.c / W, -2 * M.d / H, 0, 2 * M.e / W - 1, 1 - 2 * M.f / H, 1];
     const list = movers();
-    paint(dS, mesh(list, sweep), screen);
-    paint(dR, mesh(list), screen);
+    const m = mesh(list);
+    gl.bindVertexArray(moving.vao); gl.bindBuffer(gl.ARRAY_BUFFER, moving.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, m.data, gl.STREAM_DRAW);
+    paint(dS, m.data.length / 4, screen, sweep);
+    paint(dR, m.fill, screen, [0, 0]);
 
     const i = M.inverse();   // maps (screen uv, y down) to world
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h);
@@ -192,7 +279,7 @@ console.log("shadows.js: height-aware sun shadows");
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(cv, 0, 0, W, H); ctx.restore();
-    say(`drawing: hour ${hour.toFixed(1)}, ${buildings.length} buildings, ${trees.length} tree strips, ${list.length} movers, GL error ${gl.getError()}`);
+    say(`drawing: hour ${hour.toFixed(1)}, ${world.data.length / 4} static vertices, ${list.length} movers, GL error ${gl.getError()}`);
   }
 
   window.SBShadows = { draw, status: () => state };
