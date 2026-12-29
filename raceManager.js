@@ -1,4 +1,4 @@
-console.log("8g9");
+console.log("raceManager: timers in frames");
 // ============================================================
 // STREETBOUND RACE EVENTS MANAGER
 // ============================================================
@@ -206,7 +206,7 @@ class RaceOpponent {
         this.stuckY = car.y;
         this.recoverTimer = 0;
         this.recoverSide = 1;
-        this.buildingProbeTimer = 0;
+        this.buildingProbeTimer = index;   // staggers terrain probes
         this.buildingProbeX = car.x;
         this.buildingProbeY = car.y;
         this.buildingAvoidX = 0;
@@ -408,7 +408,7 @@ class RaceOpponentManager {
 
             car.arrestTransportPath = null;
             car.arrestTransportPathIndex = 1;
-            car.arrestTransportRepathTimer = 0;
+            car.arrestTransportRepathTimer = i * 7;   // staggers travel-to-start A*
 
             const opp = new RaceOpponent(car, i);
 
@@ -963,7 +963,7 @@ if (
             opp.buildingAvoidY = by;
 
             // Recheck approximately every 0.12 seconds.
-            opp.buildingProbeTimer = 0.12;
+            opp.buildingProbeTimer = 7.2;
         }
 
         const bx = opp.buildingAvoidX;

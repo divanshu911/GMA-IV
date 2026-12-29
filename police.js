@@ -1,4 +1,4 @@
-console.log("maybe");
+console.log("police: timers in frames");
 // ============================================================
 // HIT & RUN / CRIME CASE SYSTEM
 // ============================================================
@@ -1049,7 +1049,7 @@ if (car.arrestObstacleProbeTimer <= 0) {
     car.arrestAvoidY = avoidY;
 
     // Recheck roughly 8 times per second.
-    car.arrestObstacleProbeTimer = 0.12;
+    car.arrestObstacleProbeTimer = 7.2;
 }
 
 
@@ -1095,7 +1095,8 @@ if (car.arrestObstacleProbeTimer <= 0) {
             car.arrestTransportPathIndex = 1;
         }
 
-        car.arrestTransportRepathTimer = 0.33;
+        // 20 frames; a failed search waits 60.
+        car.arrestTransportRepathTimer = newPath ? 20 : 60;
     }
     const path = car.arrestTransportPath;
     let moveAngle = Math.atan2(
@@ -1220,7 +1221,7 @@ const avoidY = car.arrestAvoidY || 0;
             car.arrestEdgePushX = edgePushX;
             car.arrestEdgePushY = edgePushY;
 
-            car.arrestTerrainProbeTimer = 0.12;
+            car.arrestTerrainProbeTimer = 7.2;
         }
 
         const edgePushX = car.arrestEdgePushX;
@@ -1677,7 +1678,7 @@ function updateArrestTransport(dt) {
 // Stagger escort route calculations to avoid all escorts
 // running A* on the same frame.
 if (escort.arrestTransportRepathTimer === undefined) {
-    escort.arrestTransportRepathTimer = index * 0.1;
+    escort.arrestTransportRepathTimer = (index + 1) * 7;
 }
             moveArrestPoliceCar(
                 escort,
@@ -1890,6 +1891,8 @@ function smoothlyTurnAIMovement(unit, moveAngle, dt, isCar) {
     unit.angle += Math.sign(angleDiff) * Math.min(turnAmount, maxTurn);
 }
 
+let policeRepathStagger = 0;
+
 function updateSinglePoliceChase(unit, dt, player, cars, npcs) {
     const isCar = unit.length !== undefined;
 
@@ -1905,7 +1908,8 @@ function updateSinglePoliceChase(unit, dt, player, cars, npcs) {
 
     if (isCar) {
         if (unit.repathTimer === undefined) {
-            unit.repathTimer = 0;
+            // Spread first searches over 20 frames so units do not run A* together.
+            unit.repathTimer = (policeRepathStagger++ * 7) % 20;
         }
 
         if (unit.policeChaseTimerState === undefined) {
@@ -2094,11 +2098,7 @@ function updateSinglePoliceChase(unit, dt, player, cars, npcs) {
 
         unit.repathTimer -= dt;
 
-        if (
-            unit.repathTimer <= 0 ||
-            !unit.policePath ||
-            unit.policePath.length === 0
-        ) {
+        if (unit.repathTimer <= 0) {
             unit.policePath = navigationSystem.findPath(
                 unit.x,
                 unit.y,
@@ -2106,7 +2106,8 @@ function updateSinglePoliceChase(unit, dt, player, cars, npcs) {
                 chaseTarget.y
             );
 
-            unit.repathTimer = 0.33;
+            // 20 frames; a failed search waits 60.
+                unit.repathTimer = unit.policePath ? 20 : 60;
         }
     }
 
