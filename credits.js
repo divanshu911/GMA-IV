@@ -481,8 +481,21 @@
         S.insideBack = false;
     }
 
+    // Accept events whose target is the canvas OR the stage (gameContainer).
+    // After pause → quit to title, HUD pointer capture can leave e.target as
+    // the stage; rejecting those made BACK inert until a full reload.
+    function isOurPointerTarget(e) {
+        if (!e || !e.target) return false;
+        if (e.target === canvas) return true;
+        if (typeof gameStage !== "undefined" && gameStage &&
+            (e.target === gameStage || (gameStage.contains && gameStage.contains(e.target)))) {
+            return true;
+        }
+        return false;
+    }
+
     function onPointerDown(e) {
-        if (e.target !== canvas) return;
+        if (!isOurPointerTarget(e)) return;
         stop(e);
         if (S.pointerId !== null) return;                          // a second finger is ignored
         if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -501,7 +514,7 @@
 
     function onPointerMove(e) {
         var mine = (S.pointerId !== null && e.pointerId === S.pointerId);
-        if (!mine && e.target !== canvas) return;
+        if (!mine && !isOurPointerTarget(e)) return;
         stop(e);
         var p = clientToLogical(e.clientX, e.clientY);
 
@@ -530,7 +543,7 @@
     }
 
     function onPointerUp(e) {
-        if (S.pointerId === null || e.pointerId !== S.pointerId) { if (e.target === canvas) stop(e); return; }
+        if (S.pointerId === null || e.pointerId !== S.pointerId) { if (isOurPointerTarget(e)) stop(e); return; }
         stop(e);
         var p = clientToLogical(e.clientX, e.clientY);
         var now = performance.now();
@@ -556,7 +569,7 @@
             releasePointer(e);
             S.vel = 0;
             S.pauseUntil = performance.now() + RESUME_DELAY_MS;
-        } else if (e.target === canvas) stop(e);
+        } else if (isOurPointerTarget(e)) stop(e);
     }
 
     function onWheel(e) {
@@ -611,8 +624,8 @@
 
     // Touch events: pointer events do the work; these only stop page scrolling / gesture
     // handlers on the canvas (important.js has touch listeners on it).
-    function onTouch(e) { if (e.target === canvas) stop(e); }
-    function onContextMenu(e) { if (e.target === canvas) e.preventDefault(); }
+    function onTouch(e) { if (isOurPointerTarget(e)) stop(e); }
+    function onContextMenu(e) { if (isOurPointerTarget(e)) e.preventDefault(); }
     function onBlur() {                                            // lost focus mid-hold: never stay paused
         releasePointer();
         S.vel = 0;
@@ -642,6 +655,9 @@
         startup.hoverIdx = -1; startup.pressIdx = -1; startup.pressInside = false;
         btnHover = 0; startup.hover[CREDITS_MENU_INDEX] = 0;
         btn.pointerId = null;
+
+        // Clear any HUD pointer capture left over from gameplay / pause so BACK works.
+        if (typeof CanvasUI !== "undefined" && CanvasUI.cancelAllPresses) CanvasUI.cancelAllPresses();
 
         S.layout = null; S.vel = 0; S.holding = false; S.pointerId = null;
         S.backHover = false; S.linkHover = false;

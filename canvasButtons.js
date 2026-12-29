@@ -726,6 +726,21 @@ const CanvasUI = (function () {
         return true;
     }
 
+    // Drop every in-flight press and release pointer capture. Required when
+    // pause / title screens take over: otherwise a HUD button that still
+    // holds capture retargets all later events to gameStage, and the
+    // Settings / Credits screens (which used to require e.target === canvas)
+    // never see the BACK button press after QUIT TO MAIN MENU.
+    function cancelAllPresses() {
+        presses.forEach((b, id) => {
+            b._pressId = null;
+            b._pressInside = false;
+            try { gameStage.releasePointerCapture(id); } catch (err) { }
+        });
+        presses.clear();
+        blockedTouches.clear();
+    }
+
     function onPointerUp(e) {
         if (endPress(e, true)) e.stopPropagation();
     }
@@ -1225,6 +1240,8 @@ const CanvasUI = (function () {
         cycleInteract: cycleInteract,
         // Keyboard presses for HUD buttons / confirm panels (see important.js keydown).
         press: pressButton,
+        // Drop in-flight presses / pointer capture (pause, title, settings).
+        cancelAllPresses: cancelAllPresses,
         isDialogOpen: () => !!openDialogNow(),
         dialogKey: dialogKey,
         // Read-only layout snapshot (used by the layout tests).
@@ -1290,6 +1307,9 @@ window.SBPause = (function () {
         if (!canPause()) return;
         if (playerPhoneOpen) closePlayerPhone();
         clearActiveMoves();
+        // HUD may still hold pointer capture from a half-finished tap; drop it
+        // so later title / settings / credits input is not retargeted to gameStage.
+        if (typeof CanvasUI !== 'undefined' && CanvasUI.cancelAllPresses) CanvasUI.cancelAllPresses();
         snap = document.createElement('canvas');
         snap.width = Math.round(GAME_WIDTH * gameViewport.pixelScaleX);
         snap.height = Math.round(GAME_HEIGHT * gameViewport.pixelScaleY);
@@ -1306,6 +1326,7 @@ window.SBPause = (function () {
     function finishResume() {
         state = 'off'; snap = null;
         clearActiveMoves();
+        if (typeof CanvasUI !== 'undefined' && CanvasUI.cancelAllPresses) CanvasUI.cancelAllPresses();
         releaseAudio();
     }
 
@@ -1316,6 +1337,8 @@ window.SBPause = (function () {
         startup.stage = 'title';
         startup.hoverIdx = -1; startup.pressIdx = -1; startup.pressInside = false;
         startup.hover = [0, 0, 0];
+        // Ensure no HUD capture remains when the title (and Settings / Credits) take over.
+        if (typeof CanvasUI !== 'undefined' && CanvasUI.cancelAllPresses) CanvasUI.cancelAllPresses();
         gameStage.style.cursor = '';
     }
 

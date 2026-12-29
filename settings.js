@@ -915,8 +915,22 @@
         P.id = null; P.hit = null; P.inside = false; P.mode = "none";
     }
 
+    // Accept events whose target is the canvas OR the stage (gameContainer).
+    // After pause → quit to title, a HUD button can leave pointer capture on
+    // gameStage so e.target is the stage instead of the canvas; rejecting
+    // those made BACK / CLOSE inert until a full reload.
+    function isOurPointerTarget(e) {
+        if (!e || !e.target) return false;
+        if (e.target === canvas) return true;
+        if (typeof gameStage !== "undefined" && gameStage &&
+            (e.target === gameStage || (gameStage.contains && gameStage.contains(e.target)))) {
+            return true;
+        }
+        return false;
+    }
+
     function onPointerDown(e) {
-        if (e.target !== canvas) return;
+        if (!isOurPointerTarget(e)) return;
         stop(e);
         if (P.id !== null) return;                                 // a second finger is ignored
         if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -939,7 +953,7 @@
 
     function onPointerMove(e) {
         var mine = (P.id !== null && e.pointerId === P.id);
-        if (!mine && e.target !== canvas) return;
+        if (!mine && !isOurPointerTarget(e)) return;
         stop(e);
         var p = clientToLogical(e.clientX, e.clientY);
 
@@ -989,7 +1003,7 @@
     }
 
     function onPointerUp(e) {
-        if (P.id === null || e.pointerId !== P.id) { if (e.target === canvas) stop(e); return; }
+        if (P.id === null || e.pointerId !== P.id) { if (isOurPointerTarget(e)) stop(e); return; }
         stop(e);
         var p = clientToLogical(e.clientX, e.clientY);
         var now = performance.now();
@@ -1014,7 +1028,7 @@
             if (P.mode === "slider") save();
             releasePointer();
             curHolder().vel = 0;
-        } else if (e.target === canvas) stop(e);
+        } else if (isOurPointerTarget(e)) stop(e);
     }
 
     function onWheel(e) {
@@ -1127,8 +1141,8 @@
         if (step) { hd.scroll += step; hd.vel = 0; clampHolder(hd); }
     }
 
-    function onTouch(e) { if (e.target === canvas) stop(e); }
-    function onContextMenu(e) { if (e.target === canvas) e.preventDefault(); }
+    function onTouch(e) { if (isOurPointerTarget(e)) stop(e); }
+    function onContextMenu(e) { if (isOurPointerTarget(e)) e.preventDefault(); }
     function onBlur() {                                             // lost focus mid-press: never stay stuck
         if (P.mode === "slider") save();
         releasePointer();
@@ -1160,6 +1174,9 @@
         startup.hoverIdx = -1; startup.pressIdx = -1; startup.pressInside = false;
         btnHover = 0; startup.hover[SETTINGS_MENU_INDEX] = 0;
         btn.pointerId = null;
+
+        // Clear any HUD pointer capture left over from gameplay / pause so BACK works.
+        if (typeof CanvasUI !== "undefined" && CanvasUI.cancelAllPresses) CanvasUI.cancelAllPresses();
 
         load();                                                      // saved values (or defaults) every time it opens
 
