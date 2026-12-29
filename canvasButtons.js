@@ -1239,3 +1239,243 @@ const CanvasUI = (function () {
         isOverUI: (x, y) => !!hitTest(x, y)
     };
 })();
+
+/* ============================================================================
+ * PAUSE: round button left of the minimap, plus the pause screen.
+ * Keys: M or Esc. While paused updateGame() stops and drawGame() shows a
+ * frozen copy of the last frame. Window capture listeners keep every tap and
+ * key press away from the game underneath.
+ * ========================================================================== */
+window.SBPause = (function () {
+    'use strict';
+    const R = 16, IN_MS = 240, OUT_MS = 160;
+    const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let state = 'off';                 // off | open | closing
+    let since = 0, focus = 0, hover = -1, press = null, bounce = 0;
+    let suspended = false;             // quit to the title: PLAY GAME continues from here
+    let snap = null, audios = [];
+    const touches = new Set();
+
+    const btnPos = () => ({ x: GAME_WIDTH - 163, y: 28 });
+    const items = () => {
+        const x = GAME_WIDTH / 2 - 105, y = GAME_HEIGHT / 2 - 16;
+        return [{ x: x, y: y, w: 210, h: 36, label: 'RESUME', key: 'M' },
+                { x: x, y: y + 48, w: 210, h: 36, label: 'QUIT TO MAIN MENU', key: 'X' }];
+    };
+
+    function canPause() {
+        return state === 'off' && startup.stage === 'done' && gameActive &&
+            !(typeof cityMontageActive !== 'undefined' && cityMontageActive) &&
+            !showFullMap && !fullMapAnimating && !window.ambulanceCallTimer &&
+            // Short scenes that run on real-time timers must finish first.
+            !(window.streetBoundTimeScale < 1) &&                                  // arrest slow motion
+            !(typeof arrestTransitionStarted !== 'undefined' && arrestTransitionStarted) &&   // arrest fades
+            !document.getElementById('raceBlackTransition');                       // race start fade
+    }
+
+    function holdAudio() {
+        const list = [typeof bgMusic !== 'undefined' ? bgMusic : null,
+                      typeof policeRadioCallSound !== 'undefined' ? policeRadioCallSound : null];
+        if (typeof cars !== 'undefined') cars.forEach(c => c && list.push(c.sirenAudio, c.humAudio, c.fireAudio));
+        audios = list.filter(a => a && !a.paused);
+        audios.forEach(a => a.pause());
+        if (typeof riverSndStop === 'function') riverSndStop();
+    }
+    function releaseAudio() {
+        audios.forEach(a => a.play().catch(() => {}));
+        audios = [];
+    }
+
+    function pause() {
+        if (!canPause()) return;
+        if (playerPhoneOpen) closePlayerPhone();
+        clearActiveMoves();
+        snap = document.createElement('canvas');
+        snap.width = Math.round(GAME_WIDTH * gameViewport.pixelScaleX);
+        snap.height = Math.round(GAME_HEIGHT * gameViewport.pixelScaleY);
+        snap.getContext('2d').drawImage(canvas, 0, 0);
+        state = 'open'; since = performance.now(); focus = 0; hover = -1; press = null;
+        holdAudio();
+        gameStage.style.cursor = '';
+    }
+
+    function resume() {
+        if (state !== 'open') return;
+        state = 'closing'; since = performance.now(); press = null;
+    }
+    function finishResume() {
+        state = 'off'; snap = null;
+        clearActiveMoves();
+        releaseAudio();
+    }
+
+    function quit() {
+        if (state !== 'open') return;
+        state = 'off'; snap = null; press = null; suspended = true;
+        gameActive = false;
+        startup.stage = 'title';
+        startup.hoverIdx = -1; startup.pressIdx = -1; startup.pressInside = false;
+        startup.hover = [0, 0, 0];
+        gameStage.style.cursor = '';
+    }
+
+    // Called by startupPlayPressed(): skip loading and montage, the world is still there.
+    function resumeFromTitle() {
+        if (!suspended) return false;
+        suspended = false;
+        startup.stage = 'done';
+        gameActive = true;
+        startupStartFadeIn();
+        releaseAudio();
+        return true;
+    }
+
+    const run = i => (i === 0 ? resume() : quit());
+
+    // ---- drawing ------------------------------------------------------
+    function drawButtonIcon(c) {
+        if (!(startup.stage === 'done' && gameActive) || showFullMap || fullMapAnimating ||
+            (typeof cityMontageActive !== 'undefined' && cityMontageActive)) return;
+        const p = btnPos();
+        const t = Math.min(1, (performance.now() - bounce) / 220);
+        const s = press && press.hit === 'btn' ? 0.9 : 1 + (calm ? 0 : Math.sin(t * Math.PI) * 0.12);
+        c.save();
+        c.translate(p.x, p.y); c.scale(s, s);
+        c.fillStyle = hover === 'btn' ? 'rgba(36,40,50,0.90)' : 'rgba(16,18,24,0.78)';
+        c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 1.5;
+        c.beginPath(); c.arc(0, 0, R, 0, Math.PI * 2); c.fill(); c.stroke();
+        c.fillStyle = '#f2f4f7';
+        c.fillRect(-6, -7, 4, 14); c.fillRect(2, -7, 4, 14);
+        c.restore();
+        // keycap, same side as the H hint
+        CanvasUI.drawPanel(c, p.x - R - 22, p.y - 8, 16, 16, 4, 'rgba(16,18,24,0.78)', 'rgba(255,255,255,0.35)', 1);
+        c.save();
+        c.fillStyle = '#f2f4f7'; c.font = 'bold 10px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText('M', p.x - R - 14, p.y + 0.5);
+        c.restore();
+    }
+
+    const ease = t => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
+
+    // Returns true while the pause screen owns the frame.
+    function draw(c) {
+        if (state === 'off') return false;
+        const el = performance.now() - since;
+        if (state === 'closing' && el >= OUT_MS) {
+            c.drawImage(snap, 0, 0, GAME_WIDTH, GAME_HEIGHT);
+            finishResume();
+            return true;
+        }
+        const k = state === 'open' ? (calm ? 1 : ease(el / IN_MS)) : 1 - ease(el / OUT_MS);
+        const w = GAME_WIDTH, h = GAME_HEIGHT;
+        c.save();
+        c.drawImage(snap, 0, 0, w, h);
+        c.fillStyle = 'rgba(6,8,14,' + 0.66 * k + ')';
+        c.fillRect(0, 0, w, h);
+        c.globalAlpha = k;
+        c.translate(w / 2, h / 2 + (calm ? 0 : (1 - k) * 18));
+        const s = calm ? 1 : 0.94 + 0.06 * k;
+        c.scale(s, s);
+        c.translate(-w / 2, -h / 2);
+        CanvasUI.drawPanel(c, w / 2 - 130, h / 2 - 78, 260, 164, 14, 'rgba(14,16,22,0.94)', 'rgba(255,255,255,0.20)', 1.5);
+        c.fillStyle = '#f2f4f7'; c.font = '800 22px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText('PAUSED', w / 2, h / 2 - 48);
+        items().forEach((it, i) => {
+            const lag = state === 'open' && !calm ? ease((el - 60 - i * 60) / IN_MS) : 1;
+            const pressed = press && press.hit === i && press.inside;
+            c.save();
+            c.globalAlpha = k * lag;
+            c.translate(0, (1 - lag) * 10);
+            CanvasUI.drawControl(c, Object.assign({ variant: focus === i ? 'selected' : 'default', opacity: k * lag }, it),
+                pressed ? 'pressed' : (hover === i ? 'hover' : 'normal'));
+            c.restore();
+        });
+        c.restore();
+        return true;
+    }
+
+    // ---- input --------------------------------------------------------
+    function hitAt(clientX, clientY) {
+        const p = clientToLogical(clientX, clientY);
+        if (state === 'off') {
+            const b = btnPos();
+            return canPause() && Math.hypot(p.x - b.x, p.y - b.y) <= R + 8 ? 'btn' : -1;
+        }
+        return items().findIndex(r => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y - 4 && p.y <= r.y + r.h + 4);
+    }
+    const swallow = e => { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); };
+
+    function onDown(e) {
+        const hit = gameStage.contains(e.target) ? hitAt(e.clientX, e.clientY) : -1;
+        if (state === 'off' && hit !== 'btn') return;
+        swallow(e);
+        if (state === 'closing' || hit === -1 || press || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        press = { id: e.pointerId, hit: hit, inside: true };
+        if (hit !== 'btn') focus = hit;
+    }
+    function onMove(e) {
+        const hit = hitAt(e.clientX, e.clientY);
+        if (press && press.id === e.pointerId) press.inside = hit === press.hit;
+        hover = e.pointerType === 'touch' ? -1 : hit;
+        if (state === 'off') return;
+        swallow(e);
+        gameStage.style.cursor = hit !== -1 ? 'pointer' : '';
+    }
+    function onUp(e) {
+        if (!press || press.id !== e.pointerId) { if (state !== 'off') swallow(e); return; }
+        swallow(e);
+        const hit = press.hit, ok = e.type === 'pointerup' && hitAt(e.clientX, e.clientY) === hit;
+        press = null;
+        if (!ok) return;
+        if (hit === 'btn') { bounce = performance.now(); pause(); }
+        else run(hit);
+    }
+    // Touch events drive the joystick separately from pointer events.
+    function onTouch(e) {
+        let mine = state !== 'off';
+        for (const t of e.changedTouches) {
+            if (e.type === 'touchstart') {
+                if (mine || (gameStage.contains(e.target) && hitAt(t.clientX, t.clientY) === 'btn')) {
+                    touches.add(t.identifier); mine = true;
+                }
+            } else if (touches.has(t.identifier)) {
+                mine = true;
+                if (e.type !== 'touchmove') touches.delete(t.identifier);
+            }
+        }
+        if (mine) swallow(e);
+    }
+    function onKey(e) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const k = (e.key || '').toLowerCase();
+        const esc = k === 'escape', m = k === 'm';
+        if (state === 'off') {
+            // Esc keeps its old job when the phone or a confirm panel is open.
+            if ((m || (esc && !playerPhoneOpen && !CanvasUI.isDialogOpen())) && !e.repeat && canPause()) {
+                swallow(e); bounce = performance.now(); pause();
+            }
+            return;
+        }
+        swallow(e);
+        if (state !== 'open' || e.repeat) return;
+        if (m || esc) resume();
+        else if (k === 'x') quit();
+        else if (k === 'arrowup' || k === 'w') focus = 0;
+        else if (k === 'arrowdown' || k === 's') focus = 1;
+        else if (k === 'tab') focus = 1 - focus;
+        else if (k === 'enter' || k === ' ') run(focus);
+    }
+
+    const cap = { capture: true, passive: false };
+    window.addEventListener('pointerdown', onDown, cap);
+    window.addEventListener('pointermove', onMove, cap);
+    window.addEventListener('pointerup', onUp, cap);
+    window.addEventListener('pointercancel', onUp, cap);
+    ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(t => window.addEventListener(t, onTouch, cap));
+    window.addEventListener('keydown', onKey, cap);
+
+    return {
+        get active() { return state !== 'off'; },
+        draw: draw, drawButton: drawButtonIcon, resumeFromTitle: resumeFromTitle
+    };
+})();

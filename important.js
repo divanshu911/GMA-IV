@@ -1731,6 +1731,9 @@ function startupPlayPressed() {
     // Browsers only let audio start from a gesture. The montage music element is
     // "unlocked" here, silently, so it can start a few seconds later when the
     // loading screen ends.
+    // Coming back after QUIT TO MAIN MENU: continue the same session.
+    if (window.SBPause && SBPause.resumeFromTitle()) return;
+
     startupUnlockMusic();
 
     resizeCanvas();
@@ -3342,11 +3345,18 @@ const SB_SHORTCUTS = [
         ["G", "Police siren"],
         ["N", "Next navigation target"],
         ["H", "Open / Close map"],
+        ["M / Esc", "Pause / Resume"],
         ["P", "Open / Close phone"],
         ["Enter / Esc", "Confirm / Cancel (popups)"],
         ["C", "Paint colour (dealership only)"],
         ["Enter", "Continue (race results)"],
         ["Space", "Open / Close this list"]
+    ] },
+    { section: "Pause screen", rows: [
+        ["M / Esc", "Resume"],
+        ["X", "Quit to main menu"],
+        ["Up / Down / Tab", "Choose a button"],
+        ["Enter / Space", "Press the chosen button"]
     ] },
     { section: "Map", rows: [
         ["H / Esc", "Close map"],

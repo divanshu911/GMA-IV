@@ -24,7 +24,7 @@
 //   controlMode         calls the game's own setControlMode() (its own storage key stays
 //                       the source of truth; this screen follows it)
 //   QUALITY             every Quality value is published live on window.SBQuality
-//                       (fps 30|60, lightOcclusion, shadowDarkening, riverAnimation,
+//                       (fps 30|60, lightOcclusion, riverAnimation,
 //                       vehicleEffects, npcCarCount "low"|"normal"); the game files read it.
 //                       A toggle row may carry  states:[{value,label} (off), {value,label} (on)]
 //                       to show/store two named values instead of ON/OFF.
@@ -113,12 +113,11 @@
                 {
                     id: "qualityPreset", type: "choice", def: "normal",
                     options: [{ value: "low", label: "Low" }, { value: "normal", label: "Normal" }, { value: "custom", label: "Custom" }],
-                    linked: ["fps", "lightOcclusion", "shadowDarkening", "riverAnimation", "vehicleEffects", "npcCarCount"],
+                    linked: ["fps", "lightOcclusion", "riverAnimation", "vehicleEffects", "npcCarCount"],
                     presets: { low: false, normal: true }          // Custom: leaves the toggles alone
                 },
                 { id: "fps", type: "toggle", label: "FPS (30/60)", def: 60, states: [{ value: 30, label: "30" }, { value: 60, label: "60" }], customOf: { row: "qualityPreset", value: "custom" } },
                 { id: "lightOcclusion", type: "toggle", label: "Light occlusion", def: true, customOf: { row: "qualityPreset", value: "custom" } },
-                { id: "shadowDarkening", type: "toggle", label: "Objects darkening in shadows", def: true, customOf: { row: "qualityPreset", value: "custom" } },
                 { id: "riverAnimation", type: "toggle", label: "River animation", def: true, customOf: { row: "qualityPreset", value: "custom" } },
                 { id: "vehicleEffects", type: "toggle", label: "Vehicle effects", def: true, customOf: { row: "qualityPreset", value: "custom" } },
                 { id: "npcCarCount", type: "toggle", label: "Npc/cars count (low/normal)", def: "normal", states: [{ value: "low", label: "LOW" }, { value: "normal", label: "NORMAL" }], customOf: { row: "qualityPreset", value: "custom" } }
@@ -244,7 +243,7 @@
         var q = window.SBQuality || (window.SBQuality = {});
         q.fps = (V.fps === 30) ? 30 : 60;
         q.lightOcclusion = V.lightOcclusion !== false;
-        q.shadowDarkening = V.shadowDarkening !== false;
+        q.shadowDarkening = V.qualityPreset !== "low";   // no switch: follows the preset
         q.riverAnimation = V.riverAnimation !== false;
         q.vehicleEffects = V.vehicleEffects !== false;
         q.npcCarCount = (V.npcCarCount === "low") ? "low" : "normal";   // read by initSpawns() (entities.js)

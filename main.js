@@ -2433,6 +2433,7 @@ nearbyCarEntities.forEach(entry => {
 
         
 function updateGame(dt) {
+    if (window.SBPause && SBPause.active) return;   // paused: nothing advances
     // River ambience: spatial river sound (fades out when not outdoors / paused).
     if (typeof updateRiverAmbience === 'function') updateRiverAmbience(dt);
 
@@ -3459,6 +3460,8 @@ function drawGame() {
   applyViewportTransform();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingEnabled = true;
+
+  if (window.SBPause && SBPause.draw(ctx)) return;   // pause screen over a frozen frame
 
   // Title card / title screen / loading screen: only these are drawn (no world, no HUD).
   if (typeof drawStartupFlow === "function" && drawStartupFlow(ctx)) return;
@@ -4503,6 +4506,7 @@ ctx.restore();
 
     // Canvas-drawn gameplay buttons (above the HUD, below fades/overlays).
     CanvasUI.draw(ctx);
+    if (window.SBPause) SBPause.drawButton(ctx);
 
     // City montage: fade to / from black (screen space).
     if (typeof cityMontageActive !== "undefined" && cityMontageActive) {
