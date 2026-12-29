@@ -11,7 +11,7 @@ const POLICE_BULLET_RADIUS = 3;
 const POLICE_OFFICER_FIRE_COOLDOWN = 28;
 const POLICE_OFFICER_SHOOT_RANGE = 300;
 const POLICE_OFFICER_MIN_CAR_SPEED = 0.35;
-const POLICE_BULLET_SOUND_URL = "https://raw.githubusercontent.com/divanshu911/My-game-assets/ed8f60817772b47df611091dd6f73b2f58435b46/gunshot.wav";
+const POLICE_BULLET_SOUND_URL = "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/freecompress-gunshot.mp3";
 
 let policeBulletSound = null;
 
