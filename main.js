@@ -4078,7 +4078,7 @@ if (!isInsideHouse && !isInsideDealership) {
     drawPoliceBullets(ctx);
 
     cars.forEach(car => {
-        if (isEntityOnScreen(car)) {
+        if (isEntityOnScreen(car, 240)) {
             car.drawLights(ctx);
         }
     });

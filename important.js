@@ -4726,12 +4726,12 @@ function sbQualityOn(key) {
 function isEntityOnScreen(entity, margin = 150) {
     if (!entity) return false;
 
-    const dx = entity.x - player.x;
-    const dy = entity.y - player.y;
+    // Rectangle around the visible world area, plus a margin.
+    // A zoomed-out camera shows more world than the canvas size.
+    const zoom = (window.sbFrameCamera && window.sbFrameCamera.zoom) || 1;
 
-    const maxDistance = Math.max(canvas.width, canvas.height) * 0.75 + margin;
-
-    return dx * dx + dy * dy <= maxDistance * maxDistance;
+    return Math.abs(entity.x - player.x) <= canvas.width / 2 / zoom + margin &&
+        Math.abs(entity.y - player.y) <= canvas.height / 2 / zoom + margin;
 }
 
 // ============================================================================
@@ -5468,7 +5468,7 @@ function updateObjectLighting() {
         for (let i = 0; i < carList.length; i++) {
             const car = carList[i];
             if (car.isParked || car.exploded) continue;
-            if (!isEntityOnScreen(car)) continue;
+            if (!isEntityOnScreen(car, 240)) continue;
             _olSetupHeadlights(car);
         }
     }

@@ -266,7 +266,7 @@ console.log("shadows.js: height-aware sun shadows @amongus6666");
       cached = { az, elev };
     }
 
-    const W = ctx.canvas.width, H = ctx.canvas.height, w = Math.ceil(W * RES), h = Math.ceil(H * RES);
+    const W = ctx.canvas.__backingW || ctx.canvas.width, H = ctx.canvas.__backingH || ctx.canvas.height, w = Math.ceil(W * RES), h = Math.ceil(H * RES);
     if (!dS || dS.w !== w || dS.h !== h) {
       for (const o of [dS, dR]) if (o) { gl.deleteTexture(o.tex); gl.deleteFramebuffer(o.fb); }
       cv.width = w; cv.height = h; dS = target(w, h); dR = target(w, h);
@@ -310,7 +310,7 @@ console.log("shadows.js: height-aware sun shadows @amongus6666");
   function warm(ctx) {
     const g = golden(getCurrentGameHour());
     if (g <= 0) return;
-    const W = ctx.canvas.width, H = ctx.canvas.height;
+    const W = ctx.canvas.__backingW || ctx.canvas.width, H = ctx.canvas.__backingH || ctx.canvas.height;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'multiply';   // pulls out blue and some green
