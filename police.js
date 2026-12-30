@@ -3130,7 +3130,7 @@ const ROADBLOCK_THRESHOLDS = [23, 35, 45, 55, 65];
 
 const ROADBLOCK_CANDIDATES = [
     { id: "A", x: 3285, y: 1140 },
-    { id: "B", x: 2792, y: 1802 },
+    { id: "B", x: 2792, y: 1883 },
     { id: "C", x: 843,  y: 1272 },
     { id: "D", x: 2469, y: 484  },
     { id: "E", x: 2537, y: 1246 }
@@ -3558,7 +3558,7 @@ function roadblockSpawnAt(loc) {
         roadblockState.barricades.push(b);
     }
 
-    const carCount = halfW > 40 ? 2 : 1;
+    const carCount = 1;
     const carBack = 28;
 
     for (let i = 0; i < carCount; i++) {
