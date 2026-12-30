@@ -323,7 +323,7 @@ function drawMoneyCounterHUD(c, amount) {
 }
     
     
-const musicUrl = "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/freecompress-Theme.mp3";
+const musicUrl = "https://raw.githubusercontent.com/divanshu911/My-game-assets/main/cricket.ogg";
 const bgMusic = new Audio(musicUrl);
 bgMusic.loop = true;
 bgMusic.volume = 1.0;

@@ -1520,8 +1520,19 @@ startupTitleImage.src = TITLE_SCREEN_IMAGE_URL;
 
 // Fetch the montage track into memory now so the montage never waits on the
 // network. A failure only means the montage falls back to streaming the URL.
+function startupIntroOn() {
+    try {
+        if (window.GameSettings && typeof window.GameSettings.get === "function") {
+            return window.GameSettings.get("gameIntro") !== false;
+        }
+    } catch (e) { }
+    return true;
+}
+
 function startupPreloadMusic() {
     const s = startup;
+    // Intro OFF: never download the intro music, and don't hold up loading for it.
+    if (!startupIntroOn()) { s.assets.music = true; return; }
     const url = (typeof CM_MUSIC_URL === "string") ? CM_MUSIC_URL : null;
     if (!url || typeof fetch !== "function") { s.assets.music = true; return; }
 
@@ -1854,6 +1865,12 @@ function startupPlayPressed() {
 }
 
 function startupUnlockMusic() {
+    if (!startupIntroOn()) return;
+    // Intro was switched ON from the title screen, so nothing was prefetched.
+    if (!startup.musicEl && typeof CM_MUSIC_URL === "string") {
+        startup.musicEl = new Audio(CM_MUSIC_URL);
+        window.__sbMontageMusic = startup.musicEl;
+    }
     const el = startup.musicEl;
     if (!el || !el.src) return;
     try {
