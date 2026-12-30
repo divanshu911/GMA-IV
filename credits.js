@@ -113,6 +113,10 @@
         e.push({ s: "text", t: "Itch.io cover image created by Divanshu Goyal." });
 
         e.push({ s: "rule" });
+        e.push({ s: "h1", t: "PROMO REEL" });
+        e.push({ s: "text", t: "Promo Reel by Shadowedits_911 - Shivam Goyal" });
+
+        e.push({ s: "rule" });
         e.push({ s: "h1", t: "SPECIAL THANKS" });
         e.push({ s: "text", t: "Thanks to everyone who tested StreetBound: Navoriya and gave feedback." });
         return e;

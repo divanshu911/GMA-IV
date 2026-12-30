@@ -1590,6 +1590,113 @@ if (document.readyState === "loading") {
     startupBeginTitleFlow();
 }
 
+// ---------------------------------------------------------------- promo reel button
+
+// Top-right of the title screen. Only opens a new tab: it never changes
+// startup.stage, so it cannot start the game or resume a quit-to-title session.
+const PROMO_REEL_URL = "https://youtube.com/shorts/TubWeKt-PjM?si=cS49FfL2MeLjwOU6";
+const PROMO_BTN = { w: 138, h: 32, margin: 12 };
+const promoBtn = { pointerId: null, hover: false, pressed: false, drawnAt: 0 };
+
+function promoRect() {
+    return { x: GAME_WIDTH - PROMO_BTN.w - PROMO_BTN.margin, y: PROMO_BTN.margin,
+             w: PROMO_BTN.w, h: PROMO_BTN.h };
+}
+
+function promoHit(e) {
+    // Clickable only while actually on screen (not under Settings / Credits).
+    if (startup.stage !== "title" || performance.now() - promoBtn.drawnAt > 250) return false;
+    const p = clientToLogical(e.clientX, e.clientY);
+    const r = promoRect(), pad = 5;              // a little extra room for fingers
+    return p.x >= r.x - pad && p.x <= r.x + r.w + pad &&
+           p.y >= r.y - pad && p.y <= r.y + r.h + pad;
+}
+
+function openPromoReel() {
+    try { window.open(PROMO_REEL_URL, "_blank", "noopener,noreferrer"); } catch (err) { }
+}
+
+function promoReset() {
+    promoBtn.pointerId = null;
+    promoBtn.hover = promoBtn.pressed = false;
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (!promoHit(e)) return;
+    promoBtn.pointerId = e.pointerId;
+    promoBtn.pressed = true;
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { }
+});
+
+canvas.addEventListener("pointerup", (e) => {
+    if (e.pointerId !== promoBtn.pointerId) return;
+    const hit = promoHit(e);
+    promoReset();
+    if (hit) openPromoReel();
+});
+
+canvas.addEventListener("pointercancel", promoReset);
+canvas.addEventListener("pointerleave", () => { promoBtn.hover = false; });
+
+// Registered after the menu's own pointermove, so the cursor set here wins.
+canvas.addEventListener("pointermove", (e) => {
+    const over = promoHit(e);
+    if (e.pointerId === promoBtn.pointerId) promoBtn.pressed = over;
+    if (e.pointerType === "mouse" || e.pointerType === "pen") {
+        promoBtn.hover = over;
+        if (over) canvas.style.cursor = "pointer";
+    }
+});
+
+function startupDrawPromoButton(c) {
+    const r = promoRect();
+    const lit = promoBtn.hover || promoBtn.pressed;
+    promoBtn.drawnAt = performance.now();
+
+    c.save();
+    if (promoBtn.pressed) c.translate(0, 1);
+    c.fillStyle = "rgba(10, 11, 16, 0.62)";
+    c.fillRect(r.x, r.y, r.w, r.h);
+    if (lit) {
+        c.fillStyle = "rgba(255, 236, 214, 0.18)";
+        c.fillRect(r.x, r.y, r.w, r.h);
+    }
+    c.lineWidth = 1;
+    c.strokeStyle = lit ? "rgba(246, 242, 232, 0.58)" : "rgba(246, 242, 232, 0.28)";
+    c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+
+    // YouTube icon: red rounded rectangle with a white play triangle
+    const ix = r.x + 9, iy = r.y + r.h / 2 - 7;
+    c.fillStyle = "#ff0000";
+    c.beginPath();
+    c.moveTo(ix + 4, iy);
+    c.arcTo(ix + 20, iy, ix + 20, iy + 14, 4);
+    c.arcTo(ix + 20, iy + 14, ix, iy + 14, 4);
+    c.arcTo(ix, iy + 14, ix, iy, 4);
+    c.arcTo(ix, iy, ix + 20, iy, 4);
+    c.closePath();
+    c.fill();
+    c.fillStyle = "#ffffff";
+    c.beginPath();
+    c.moveTo(ix + 8, iy + 4);
+    c.lineTo(ix + 14, iy + 7);
+    c.lineTo(ix + 8, iy + 10);
+    c.closePath();
+    c.fill();
+
+    c.textBaseline = "middle";
+    c.textAlign = "left";
+    c.font = "800 12px " + TITLE_FONT;
+    c.fillStyle = "#f6f2e8";
+    c.fillText("Promo Reel", ix + 27, r.y + r.h / 2 + 1);
+    c.textAlign = "right";
+    c.font = "700 10px " + TITLE_FONT;
+    c.fillStyle = "rgba(246, 242, 232, 0.62)";
+    c.fillText("[R]", r.x + r.w - 8, r.y + r.h / 2 + 1);
+    c.restore();
+}
+
 // ---------------------------------------------------------------- menu layout / input
 
 function startupMenuRects() {
@@ -1664,7 +1771,7 @@ function startupFlowKey(e) {
     if (st === "montage" || st === "done") return false;
     if (e.ctrlKey || e.metaKey || e.altKey) return true;          // browser shortcuts still work
     if (e.code === "Space" || (e.key && e.key.indexOf("Arrow") === 0)) e.preventDefault();
-    // Title menu keys: Enter = PLAY GAME, S = SETTINGS, C = CREDITS (title screen only).
+    // Title menu keys: Enter = PLAY GAME, S = SETTINGS, C = CREDITS, R = PROMO REEL (title screen only).
     // The Settings / Credits screens swallow keys in the capture phase while they are open.
     if (st === "title" && !e.repeat) {
         const tk = (e.key && e.key.length === 1) ? e.key.toLowerCase() : e.key;
@@ -1673,6 +1780,8 @@ function startupFlowKey(e) {
             e.preventDefault(); window.GameSettings.open();
         } else if (tk === "c" && window.Credits && typeof window.Credits.open === "function") {
             e.preventDefault(); window.Credits.open();
+        } else if (tk === "r") {
+            e.preventDefault(); openPromoReel();
         }
     }
     return true;
@@ -1856,6 +1965,7 @@ function drawStartupFlow(c) {
     } else {
         startupDrawTitleArt(c, w, h);
         startupDrawMenu(c, w, h);
+        startupDrawPromoButton(c);
         // The existing title card sits on top of the title screen and fades out into it.
         if (s.stage === "card" && typeof drawPostMontageTitleCard === "function") {
             drawPostMontageTitleCard(c);
@@ -3377,6 +3487,7 @@ const SB_SHORTCUTS = [
         ["Enter", "Play game (title)"],
         ["S", "Settings (title)"],
         ["C", "Credits (title only)"],
+        ["R", "Promo Reel (title only)"],
         ["Esc", "Skip intro / Back / Close"],
         ["1 / 2", "Control mode (first-time panel)"],
         ["Up / Down", "Select option (Settings)"],
