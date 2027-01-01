@@ -2671,6 +2671,9 @@ if (playerDamageVignette > 0) {
     player.rentDebtActive = false;
 }
 
+// Wallets dropped by injured NPCs (drop roll, cleanup, F / INTERACT prompt).
+updateWallets();
+
 // Notifications must animate even while indoors.
 taxiManager.updateMessage(dt);
 
@@ -3439,6 +3442,7 @@ function syncGameplayButtonsWithFullMap() {
         'leaveHomeBtn',
         'sleepBtn',
         'exitHomeBtn',
+        'walletBtn',
         'surrenderBtn',
         'punchBtn',
         'raceJoinButton',
@@ -3957,6 +3961,7 @@ if (!isInsideHouse && !isInsideDealership) {
   if (isInsideDealership) {
       dealershipCars.forEach(car => car.draw(ctx));
   } else if (!isInsideHouse) {
+      drawWallets(ctx);   // on the ground, underneath people and cars
       npcs.forEach(npc => {
     if (isEntityOnScreen(npc)) {
         npc.draw(ctx);
@@ -4598,10 +4603,124 @@ if (document.readyState === "loading") {
 } else {
     streetboundStartGameLoop();
 }
-                                                                                                                                                 
 
+// ============================================================
+// NPC WALLET DROPS
+// Watches npc.isInjured, so every injury source (punch, car hit)
+// is covered without changing the code that sets it.
+// ============================================================
+const WALLET_DROP_CHANCE = 0.75;
+const WALLET_MIN_MONEY = 10;
+const WALLET_MAX_MONEY = 60;
+const WALLET_PICKUP_RANGE = 35;
 
+let wallets = [];          // { x, y, money, ownerNpcId, active, angle }
+let nearbyWallet = null;
 
+const walletBtn = CanvasUI.get('walletBtn');
+walletBtn.style.display = 'none';
+walletBtn.addEventListener('click', pickUpWallet);
 
-        
-                
+function findWalletDropSpot(npc) {
+  let fallback = null;
+  for (let i = 0; i < 30; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 10 + Math.random() * 15;
+    const dx = Math.cos(angle) * dist;
+    const dy = Math.sin(angle) * dist;
+
+    // Area covered by the lying body (head to the right, feet to the left).
+    if (dx > -21 && dx < 15 && dy > -13 && dy < 12) continue;
+
+    const spot = { x: npc.x + dx, y: npc.y + dy };
+    if (isWalkableColor(spot.x, spot.y, 0)) return spot;
+    fallback = spot;   // not walkable (e.g. against a wall)
+  }
+  return fallback || { x: npc.x, y: npc.y + 16 };
+}
+
+function updateWallets() {
+  // One roll per injury event; re-armed if the NPC ever recovers.
+  npcs.forEach(npc => {
+    if (!npc) return;
+    if (!npc.isInjured) {
+      npc.walletRolled = false;
+      return;
+    }
+    if (npc.walletRolled) return;
+    npc.walletRolled = true;
+    if (Math.random() >= WALLET_DROP_CHANCE) return;
+
+    const spot = findWalletDropSpot(npc);
+    wallets.push({
+      x: spot.x,
+      y: spot.y,
+      money: WALLET_MIN_MONEY +
+        Math.floor(Math.random() * (WALLET_MAX_MONEY - WALLET_MIN_MONEY + 1)),
+      ownerNpcId: npc.id,
+      active: true,
+      angle: Math.random() * Math.PI * 2
+    });
+  });
+
+  // Body cleared / despawned: its wallet goes with it.
+  if (wallets.length) {
+    wallets = wallets.filter(w =>
+      w.active && npcs.some(n => n && n.id === w.ownerNpcId));
+  }
+
+  nearbyWallet = null;
+  if (!playerCar && !player.isBeingArrested && !isInsideHouse && !isInsideDealership) {
+    const px = player.x + player.size / 2;   // visible centre of the player
+    const py = player.y + player.size / 2;
+    let best = WALLET_PICKUP_RANGE;
+    wallets.forEach(w => {
+      const d = Math.hypot(w.x - px, w.y - py);
+      if (d <= best) {
+        best = d;
+        nearbyWallet = w;
+      }
+    });
+  }
+  walletBtn.style.display = nearbyWallet ? 'flex' : 'none';
+}
+
+function pickUpWallet() {
+  const w = nearbyWallet;
+  if (!w || !w.active) return;
+
+  w.active = false;
+  player.money += w.money;
+  localStorage.setItem("gma_player_money", player.money);
+
+  wallets = wallets.filter(other => other !== w);
+  nearbyWallet = null;
+  walletBtn.style.display = 'none';
+}
+
+// Small folded leather wallet, about a third of a body's width.
+function drawWallets(ctx) {
+  wallets.forEach(w => {
+    if (!w.active || !isEntityOnScreen(w)) return;
+
+    ctx.save();
+    ctx.translate(w.x, w.y);
+
+    // Contact shadow so it reads as lying on the ground
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.fillRect(-2.6, -1.8, 6.5, 4.8);
+
+    ctx.rotate(w.angle);
+    ctx.fillStyle = "#6b3f1f";               // leather
+    ctx.fillRect(-3.25, -2.4, 6.5, 4.8);
+    ctx.fillStyle = "#87552c";               // folded flap
+    ctx.fillRect(-3.25, -2.4, 6.5, 2.1);
+    ctx.strokeStyle = "#2e1a0c";
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(-3.25, -2.4, 6.5, 4.8);
+    ctx.fillStyle = "#d9b26a";               // brass snap
+    ctx.fillRect(1.3, -0.8, 1.1, 1.1);
+
+    ctx.restore();
+  });
+}

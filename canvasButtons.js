@@ -833,7 +833,8 @@ const CanvasUI = (function () {
     // when several appear in the same frame (same order the F key always used).
     const INTERACT_IDS = [
         'taxiBtn', 'blackMarketBtn', 'restaurantBtn', 'truckBtn', 'repairGarageBtn',
-        'enterDealerBtn', 'exitDealerBtn', 'enterHomeBtn', 'sleepBtn', 'exitHomeBtn'
+        'enterDealerBtn', 'exitDealerBtn', 'enterHomeBtn', 'sleepBtn', 'exitHomeBtn',
+        'walletBtn'
     ];
     const INTERACT_INFO = {
         taxiBtn:         { icon: '🚕', label: 'TAXI' },
@@ -845,7 +846,8 @@ const CanvasUI = (function () {
         exitDealerBtn:   { icon: '🚪', label: 'EXIT' },
         enterHomeBtn:    { icon: '🏠', label: 'HOME' },
         sleepBtn:        { icon: '🛌', label: 'SLEEP' },
-        exitHomeBtn:     { icon: '🚪', label: 'EXIT' }
+        exitHomeBtn:     { icon: '🚪', label: 'EXIT' },
+        walletBtn:       { icon: '👛', label: 'WALLET' }
     };
 
     // Top -> bottom. TOW / LEAVE RACE is deliberately LAST: it is always the
@@ -1112,7 +1114,7 @@ const CanvasUI = (function () {
 
         // INTERACT: jobs, locations, house, dealership, garage, sleep.
         [['taxiBtn', '🚕'], ['restaurantBtn', '🍔'], ['blackMarketBtn', '💸'], ['truckBtn', '🚚'],
-         ['enterHomeBtn', '🏠'], ['sleepBtn', '🛌'], ['exitHomeBtn', '🚪']].forEach(p => {
+         ['enterHomeBtn', '🏠'], ['sleepBtn', '🛌'], ['exitHomeBtn', '🚪'], ['walletBtn', '👛']].forEach(p => {
             createButton(p[0], { kind: 'icon', label: p[1], group: 'interact', virtual: true, hideInCutscene: true });
         });
         createButton('repairGarageBtn', { kind: 'text', label: 'REPAIR GARAGE', group: 'interact', virtual: true });
