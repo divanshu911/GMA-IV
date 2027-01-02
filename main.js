@@ -2697,6 +2697,25 @@ if (!isInsideHouse && !isInsideDealership) {
          npc.update(dt);
      } 
 
+     // Same cleanup for exploded / broken down cars. Stolen cars keep their
+     // own removal rule, and destroyed roadblock cars get a replacement.
+     for (let i = cars.length - 1; i >= 0; i--) {
+         const car = cars[i];
+
+         if (!car || car.isStolen || car === playerCar) continue;
+         if (!(car.exploded || car.health <= 0)) continue;
+         if (isEntityOnScreen(car, 350)) continue;
+         if (car.isRoadblockUnit && !roadblockReplaceCar(car)) continue;
+
+         // Release looping sounds before the car is dropped.
+         policeResponseDisposeCar(car);
+         if (car.sirenAudio) {
+             car.sirenAudio.pause();
+             car.sirenAudio = null;
+         }
+         cars.splice(i, 1);
+     }
+
 window.frameCount = (window.frameCount || 0) + 1; // global frame counter for staggered vehicle checks
 snapshotCarPositions();
 

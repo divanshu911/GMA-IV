@@ -3607,37 +3607,11 @@ function roadblockHandleVehicleCollision(car) {
     }
 }   
 
-function roadblockSpawnAt(loc) {
-    const geo = roadblockAnalyzeGeometry(loc);
-    if (!geo) return false;
-
-    if (typeof Car !== "function" || typeof cars === "undefined") {
-        return false;
-    }
-
+// Parks the roadblock's police car (first spawn and wreck replacement).
+function roadblockSpawnCar(loc, geo) {
     const roadHeading = Math.atan2(geo.ty, geo.tx);
     const carAngle = roadHeading + Math.PI / 2;
-    const barricadeAngle = Math.atan2(geo.ny, geo.nx);
-
     const halfW = geo.halfWidth;
-    const segmentLen = 20;
-    const count = Math.max(1, Math.min(3, Math.ceil((halfW * 2) / (segmentLen + 4))));
-    const totalSpan = count * segmentLen + (count - 1) * 4;
-    const startOffset = -totalSpan * 0.5 + segmentLen * 0.5;
-
-    for (let i = 0; i < count; i++) {
-        const along = startOffset + i * (segmentLen + 4);
-        const bx = geo.cx + geo.nx * along;
-        const by = geo.cy + geo.ny * along;
-
-        if (!roadblockIsRoadSurface(bx, by)) {
-            continue;
-        }
-
-        const b = roadblockCreateBarricade(bx, by, barricadeAngle, segmentLen, 10);
-        b.locationId = loc.id;
-        roadblockState.barricades.push(b);
-    }
 
     const carCount = 1;
     const carBack = 28;
@@ -3687,6 +3661,55 @@ function roadblockSpawnAt(loc) {
         cars.push(policeCar);
         roadblockState.cars.push(policeCar);
     }
+}
+
+// Swaps a destroyed roadblock car for a new one. Returns false while the
+// parking spot is still in view, so the new car never pops in on screen.
+function roadblockReplaceCar(wreck) {
+    const i = roadblockState.cars.indexOf(wreck);
+    if (i < 0) return true;
+
+    const loc = roadblockLocations[wreck.roadblockLocationId];
+    const geo = loc && loc.geometry;
+
+    if (geo && isEntityOnScreen({ x: geo.cx, y: geo.cy }, 350)) return false;
+
+    roadblockState.cars.splice(i, 1);
+    if (geo) roadblockSpawnCar(loc, geo);
+    return true;
+}
+
+function roadblockSpawnAt(loc) {
+    const geo = roadblockAnalyzeGeometry(loc);
+    if (!geo) return false;
+
+    if (typeof Car !== "function" || typeof cars === "undefined") {
+        return false;
+    }
+
+    const barricadeAngle = Math.atan2(geo.ny, geo.nx);
+
+    const halfW = geo.halfWidth;
+    const segmentLen = 20;
+    const count = Math.max(1, Math.min(3, Math.ceil((halfW * 2) / (segmentLen + 4))));
+    const totalSpan = count * segmentLen + (count - 1) * 4;
+    const startOffset = -totalSpan * 0.5 + segmentLen * 0.5;
+
+    for (let i = 0; i < count; i++) {
+        const along = startOffset + i * (segmentLen + 4);
+        const bx = geo.cx + geo.nx * along;
+        const by = geo.cy + geo.ny * along;
+
+        if (!roadblockIsRoadSurface(bx, by)) {
+            continue;
+        }
+
+        const b = roadblockCreateBarricade(bx, by, barricadeAngle, segmentLen, 10);
+        b.locationId = loc.id;
+        roadblockState.barricades.push(b);
+    }
+
+    roadblockSpawnCar(loc, geo);
 
     loc.spawned = true;
     loc.active = true;
