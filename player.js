@@ -172,7 +172,6 @@ const hasAssaultCase =
 
             if (!npc) continue;
             if (npc.isPassenger) continue;
-            if (npc.isPolice) continue;
             if (npc.isInjured) continue;
 
             const dx = npc.x - player.x;
@@ -411,6 +410,8 @@ const hasAssaultCase =
                 !car ||
                 !car.isPolice ||
                 !car.hasDriver ||
+                car.isRoadblockUnit ||
+                car.policeState === "ASSAULT_RESPONSE" ||
                 car.exploded ||
                 car.health <= 0 ||
                 car === playerCar
@@ -792,64 +793,25 @@ const hasAssaultCase =
 
         // Arrived at the scene.
         if (distance <= 55) {
+            activeAssaultPoliceResponse = null;
             car.speed = 0;
-            car.isParked = true;
-
-            const fightStillGoing =
-                !target.isInjured &&
-                (
-                    target.isFightingBack ||
-                    target.fleeTimer > 0 ||
-                    Math.hypot(
-                        player.x - target.x,
-                        player.y - target.y
-                    ) <= 90
-                );
-
-            if (!fightStillGoing) {
+            const playerHere =
+                Math.hypot(player.x - target.x, player.y - target.y) <= 220;
+            const officer = playerHere
+                ? createOfficerFromPoliceCar(car, encounter) : null;
+            if (!officer) {
+                // You were gone: nobody to arrest, the complaint goes cold.
+                if (typeof taxiManager !== "undefined") taxiManager.setMessage("Police arrived, but you were gone.", 180);
+                encounter.reportAt = 0;
                 car.policeState = "PATROL";
                 car.isParked = false;
                 car.hasDriver = true;
-
-                activeAssaultPoliceResponse =
-                    null;
-
-                return;
+                if (car.stopSiren) car.stopSiren();
+            } else if (target.isInjured) {
+                setPoliceWarningForAssault(officer, target);
             }
-
-            const officer =
-                createOfficerFromPoliceCar(
-                    car,
-                    encounter
-                );
-
-            activeAssaultPoliceResponse =
-                null;
-
-            if (!officer) return;
-
-            // If the fleeing NPC is still involved,
-            // police immediately treats this as a witnessed assault.
-            if (
-                target.fleeTimer > 0 &&
-                !target.isFightingBack
-            ) {
-                setPoliceWarningForAssault(
-                    officer,
-                    target
-                );
-            } else {
-                // First fight-back incident:
-                // police breaks it up without creating a crime.
-                makePoliceOfficerWitness(
-                    officer,
-                    encounter
-                );
-            }
-
             return;
         }
-
         if (
             typeof moveArrestPoliceCar ===
             "function"
@@ -864,398 +826,179 @@ const hasAssaultCase =
         }
     }
 
-    function finishAssaultPoliceWitness(
-        encounter
-    ) {
-        if (!encounter) return;
-
-        const officer =
-            encounter.policeWitness;
-
-        if (!officer) return;
-
-        const policeCar =
-            encounter.policeWitnessCar ||
-            officer.assaultWitnessCar;
-
-        if (policeCar) {
-            officer.isPassenger = true;
-            officer.x = policeCar.x;
-            officer.y = policeCar.y;
-
-            policeCar.assaultWitnessOfficer =
-                null;
-
-            policeCar.hasDriver = true;
-            policeCar.isParked = false;
-            policeCar.policeState = "PATROL";
-
-            if (
-                typeof policeCar.playSiren ===
-                "function"
-            ) {
-                policeCar.playSiren(0);
-            } else {
-                policeCar.sirenState = 0;
-            }
-        } else {
-            officer.policeState = "PATROL";
-            officer.speed =
-                0.3 + Math.random() * 0.4;
+    function finishAssaultPoliceWitness(encounter) {
+        const officer = encounter && encounter.policeWitness;
+        if (!officer || officer.policeState !== "ASSAULT_WITNESS") return;
+        const car = officer.assaultWitnessCar;
+        if (car) {
+            const i = npcs.indexOf(officer);
+            if (i >= 0) npcs.splice(i, 1);
+            car.assaultWitnessOfficer = null;
+            car.hasDriver = true;
+            car.isParked = false;
+            car.policeState = "PATROL";
         }
-
+        officer.policeState = "PATROL";
         officer.assaultEncounter = null;
-        officer.assaultWitnessCar = null;
+        encounter.policeWitness = null;
+        encounter.brokenUp = false;
     }
 
-    function handleAssaultWitnesses(
-        target,
-        targetWillFightBack
-    ) {
-        if (!target || target.isPolice) {
+    function alertAssaultWitnesses(encounter) {
+        const target = encounter.target;
+        getCivilianAssaultWitnesses(target).forEach(w => {
+            if (encounter.seen.has(w)) return;
+            encounter.seen.add(w);
+            // A knockout gets reported; a scuffle only sometimes.
+            if (!encounter.policeResponseStarted && !encounter.policeWitness &&
+                (target.isInjured || Math.random() < 0.4)) {
+                w.say("I'm calling police!", 180);
+                spawnAssaultPoliceResponse(encounter, w);
+                if (encounter.policeResponseStarted) return;
+            }
+            w.say("I should get away!", 120);
+            w.fleeTimer = 240;
+            w.fleeAngle = Math.atan2(w.y - player.y, w.x - player.x) + Math.PI / 2;
+            w.fleePath = [];
+            w.fleePathIndex = 0;
+            w.fleePathRepathTimer = 0;
+        });
+    }
+
+    function handleAssaultWitnesses(target, targetWillFightBack) {
+        const encounter = getAssaultEncounter(target);
+        if (!encounter.seen) encounter.seen = new Set();
+        encounter.idle = 0;
+        encounter.sceneX = target.x;
+        encounter.sceneY = target.y;
+        // A victim who doesn't fight reports it once they feel safe.
+        encounter.reportAt = targetWillFightBack ? 0 : 480;
+
+        const police = getNearbyAssaultPolice(target);
+        // Any police still on the scene, on foot or in a car, sees this punch.
+        const carNearby = cars.some(c => c && c.isPolice && c.hasDriver &&
+            !c.exploded && c !== playerCar &&
+            Math.hypot(c.x - target.x, c.y - target.y) <= ASSAULT_POLICE_WITNESS_DISTANCE);
+        if (police || carNearby) {
+            let officer = encounter.policeWitness;
+            if (!officer && police) {
+                officer = police.type === "OFFICER"
+                    ? police.unit
+                    : createOfficerFromPoliceCar(police.unit, encounter);
+                encounter.policeWitness = officer;
+            }
+            if (!target.assaultCrimeRegistered) {
+                if (officer) setPoliceWarningForAssault(officer, target);
+                else registerAssaultCrime(target);
+            }
             return;
         }
+        alertAssaultWitnesses(encounter);
+    }
 
-        const encounter =
-            getAssaultEncounter(target);
+    function sbKnockout(target) {
+        const encounter = getAssaultEncounter(target);
+        encounter.reportAt = 0;
+        encounter.seen = new Set();
+        alertAssaultWitnesses(encounter);
+    }
 
-        // --------------------------------------------------------
-        // A police witness already exists.
-        // Another punch against the same NPC becomes the crime.
-        // --------------------------------------------------------
-        if (encounter.policeWitness) {
-            if (
-                encounter.policeWarningActive &&
-                !target.assaultCrimeRegistered
-            ) {
-                setPoliceWarningForAssault(
-                    encounter.policeWitness,
-                    target
-                );
-
-                encounter.policeWarningActive =
-                    false;
-
-                return;
-            }
-
-            // Already a crime: never create another case.
-            return;
+    function sbHitOfficer(officer) {
+        officer.hostile = true;
+        officer.assaultEncounter = null;
+        assaultEncounters.forEach(e => {
+            if (e.policeWitness === officer) e.policeWitness = null;
+        });
+        officer.punchCount = (officer.punchCount || 0) + 1;
+        if (officer.punchCount === 1) {
+            registerAssaultCrime(officer);
+            addWantedCrimeScore(10);
+            officer.say("Assaulting an officer!", 120);
         }
-        
+        player.wanted = true;
+        player.beingChased = true;
+        officer.policeState = "CHASE";
+        if (officer.punchCount >= 6) {
+            officer.isInjured = true;
+            officer.hostile = false;
+            officer.policeState = "PATROL";
+            if (typeof taxiManager !== "undefined") taxiManager.setMessage("Officer knocked down!", 180);
+        }
+        playSpatialSound(npcHitPool, officer.x, officer.y, 1.0);
+    }
 
-            // --------------------------------------------------------
-            // Find police who witnessed the punch.
-            // --------------------------------------------------------
-            const policeWitness =
-                getNearbyAssaultPolice(target);
+    function sbResetAssaults() {
+        assaultEncounters.forEach(e => {
+            finishAssaultPoliceWitness(e);
+            e.target.assaultCrimeRegistered = false;
+        });
+        assaultEncounters.length = 0;
+        activeAssaultPoliceResponse = null;
+        npcs.forEach(n => { if (n) n.hostile = false; });
+    }
 
-            if (policeWitness) {
-                if (
-                    policeWitness.type ===
-                    "OFFICER"
-                ) {
-                    const officer =
-                        policeWitness.unit;
+    function updateAssaultWitnessSystem(dt) {
+        updateAssaultPoliceResponse(dt);
+        for (let i = assaultEncounters.length - 1; i >= 0; i--) {
+            const e = assaultEncounters[i];
+            const t = e.target;
+            if (!e.seen) e.seen = new Set();
+            e.idle = (e.idle || 0) + dt;
+            const active = !t.isInjured && (t.isFightingBack || e.idle < 180);
 
-                    if (
-                        targetWillFightBack &&
-                        !target.assaultCrimeRegistered
-                    ) {
-                        makePoliceOfficerWitness(
-                            officer,
-                            encounter
-                        );
-                    } else {
-                        setPoliceWarningForAssault(
-                            officer,
-                            target
-                        );
-                    }
-
-                    return;
+            // Fights move: keep checking who can see them.
+            e.scan = (e.scan || 0) - dt;
+            if (active && e.scan <= 0) {
+                e.scan = 30;
+                e.sceneX = t.x;
+                e.sceneY = t.y;
+                const police = !e.policeWitness && getNearbyAssaultPolice(t);
+                if (police) {
+                    e.policeWitness = police.type === "OFFICER"
+                        ? police.unit
+                        : createOfficerFromPoliceCar(police.unit, e);
+                    if (e.policeWitness) e.policeWitness.policeState = "ASSAULT_WITNESS";
                 }
-
-                if (
-                    policeWitness.type ===
-                    "POLICE_CAR"
-                ) {
-                    const policeCar =
-                        policeWitness.unit;
-
-                    // The officer exits the parked police car.
-                    const officer =
-                        createOfficerFromPoliceCar(
-                            policeCar,
-                            encounter
-                        );
-
-                    if (!officer) return;
-
-                    if (
-                        targetWillFightBack &&
-                        !target.assaultCrimeRegistered
-                    ) {
-                        makePoliceOfficerWitness(
-                            officer,
-                            encounter
-                        );
-                    } else {
-                        setPoliceWarningForAssault(
-                            officer,
-                            target
-                        );
-                    }
-
-                    return;
-                }
+                alertAssaultWitnesses(e);
             }
 
-            // --------------------------------------------------------
-            // Civilian witnesses.
-            //
-            // Police already handled the scene above, so civilians
-            // are not allowed to create a second police call.
-            // --------------------------------------------------------
-            const witnesses =
-                getCivilianAssaultWitnesses(
-                    target
-                );
-
-            encounter.npcWitnesses =
-                witnesses.filter(
-                    npc =>
-                        !encounter.npcWitnesses.includes(
-                            npc
-                        )
-                );
-
-            const policeAlreadyActive =
-                assaultEncounters.some(
-                    e =>
-                        e !== encounter &&
-                        e.policeWitness
-                );
-
-            if (!policeAlreadyActive) {
-                for (
-                    let i = 0;
-                    i <
-                    encounter.npcWitnesses.length;
-                    i++
-                ) {
-                    const witness =
-                        encounter.npcWitnesses[i];
-
-                    if (
-                        witness.assaultDecisionMade
-                    ) {
-                        continue;
-                    }
-
-                    witness.assaultDecisionMade =
-                        true;
-
-                    // 40% chance to call police.
-                    if (
-                        Math.random() < 0.40 &&
-                        !encounter.policeResponseStarted
-                    ) {
-                        witness.say(
-                            "I'm calling police!",
-                            180
-                        );
-
-                        spawnAssaultPoliceResponse(
-                            encounter,
-                            witness
-                        );
-
-                        break;
-                    }
-
-                    // 60% chance to flee.
-                    witness.say(
-                        "I should get away!",
-                        120
-                    );
-
-                    witness.fleeTimer = 240;
-
-                    witness.fleeAngle =
-                        Math.atan2(
-                            witness.y - player.y,
-                            witness.x - player.x
-                        ) +
-                        Math.PI / 2;
-
-                    witness.fleePath = [];
-                    witness.fleePathIndex = 0;
-                    witness.fleePathRepathTimer = 0;
+            const o = e.policeWitness;
+            if (o && o.policeState === "ASSAULT_WITNESS") {
+                const x = (player.x + t.x) * 0.5;
+                const y = (player.y + t.y) * 0.5;
+                if (Math.hypot(player.x - t.x, player.y - t.y) > 320) {
+                    finishAssaultPoliceWitness(e);
+                } else if (!e.brokenUp &&
+                    Math.hypot(o.x - x, o.y - y) > ASSAULT_POLICE_WARNING_DISTANCE) {
+                    moveAssaultWitnessOfficer(o, x, y, dt);
+                } else if (!e.brokenUp) {
+                    e.brokenUp = true;
+                    e.leaveIn = 300; // officer stays on the scene a few seconds
+                    e.reportAt = 0;
+                    o.say("Break it up! Both of you!", 150);
+                    if (typeof taxiManager !== "undefined") taxiManager.setMessage("Police broke up the fight.", 180);
+                    resetNPCCombatAfterPoliceWarning(t);
+                } else if ((e.leaveIn -= dt) <= 0) {
+                    finishAssaultPoliceWitness(e);
                 }
             }
+            if (e.reportAt > 0 && !e.policeResponseStarted && !o) {
+                e.reportAt -= dt;
+                if (e.reportAt <= 0 && Math.random() < 0.6) registerAssaultCrime(t);
+            }
 
-            // If the punched NPC is going to flee,
-            // remember where the assault happened.
-            if (!targetWillFightBack) {
-                encounter.sceneX = target.x;
-                encounter.sceneY = target.y;
-                encounter.fleeReportChecked = false;
+            const pending = activeAssaultPoliceResponse &&
+                activeAssaultPoliceResponse.encounter === e;
+            const officerBusy = e.policeWitness &&
+                e.policeWitness.policeState === "ASSAULT_WITNESS";
+            if (!active && !pending && !officerBusy && e.idle > 600 &&
+                !(e.reportAt > 0)) {
+                t.assaultCrimeRegistered = false;
+                assaultEncounters.splice(i, 1);
             }
         }
+    }
 
-        function updateAssaultWitnessSystem(dt) {
-            updateAssaultPoliceResponse(dt);
-
-            for (
-                let i = assaultEncounters.length - 1;
-                i >= 0;
-                i--
-            ) {
-                const encounter =
-                    assaultEncounters[i];
-
-                const target =
-                    encounter.target;
-
-                if (!target) {
-                    assaultEncounters.splice(i, 1);
-                    continue;
-                }
-
-                // ----------------------------------------------------
-                // Move a police officer toward the fight.
-                // ----------------------------------------------------
-                if (
-                    encounter.policeWitness &&
-                    encounter.policeWitness.policeState ===
-                    "ASSAULT_WITNESS"
-                ) {
-                    const officer =
-                        encounter.policeWitness;
-
-                    const targetX =
-                        (player.x + target.x) *
-                        0.5;
-
-                    const targetY =
-                        (player.y + target.y) *
-                        0.5;
-
-                    const distance =
-                        Math.hypot(
-                            officer.x - targetX,
-                            officer.y - targetY
-                        );
-
-                    if (
-                        distance >
-                        ASSAULT_POLICE_WARNING_DISTANCE
-                    ) {
-                        moveAssaultWitnessOfficer(
-                            officer,
-                            targetX,
-                            targetY,
-                            dt
-                        );
-                    } else {
-                        officer.speed = 0;
-
-                        if (
-                            !encounter.warningShown
-                        ) {
-                            encounter.warningShown =
-                                true;
-
-                            officer.say(
-                                "Stop fighting!",
-                                150
-                            );
-
-                            target.say(
-                                "Alright!",
-                                100
-                            );
-
-                            resetNPCCombatAfterPoliceWarning(
-                                target
-                            );
-
-                            if (
-                                typeof taxiManager !==
-                                "undefined" &&
-                                taxiManager.setMessage
-                            ) {
-                                taxiManager.setMessage(
-                                    "Police broke up the fight.",
-                                    150
-                                );
-                            }
-                        }
-                    }
-                }
-
-                // ----------------------------------------------------
-                // Fleeing punched NPC:
-                // once player has gone 320 units from the scene,
-                // decide whether the assault gets reported.
-                // ----------------------------------------------------
-                if (
-                    target.fleeTimer > 0 &&
-                    !target.assaultCrimeRegistered &&
-                    !encounter.fleeReportChecked
-                ) {
-                    const playerDistance =
-                        Math.hypot(
-                            player.x -
-                            encounter.sceneX,
-                            player.y -
-                            encounter.sceneY
-                        );
-
-                    if (
-                        playerDistance >=
-                        ASSAULT_FLEE_ESCAPE_DISTANCE
-                    ) {
-                        encounter.fleeReportChecked =
-                            true;
-
-                        const witnessCount =
-                            encounter.npcWitnesses.length;
-
-                        const reportChance =
-                            getAssaultReportChance(
-                                witnessCount
-                            );
-
-                        if (
-                            Math.random() <
-                            reportChance
-                        ) {
-                            registerAssaultCrime(
-                                target
-                            );
-                        }
-
-                        // The scene is finished.
-                        target.fleeTimer = 0;
-                        target.fleePath = [];
-                        target.fleePathIndex = 0;
-
-                        if (
-                            !target.assaultCrimeRegistered
-                        ) {
-                            target.assaultDecisionMade =
-                                false;
-
-                            removeAssaultEncounter(
-                                target
-                            );
-                        }
-                    }
-                }
-            }
-        }
         function punchNPC() {
             if (
                 !player ||
@@ -1269,7 +1012,12 @@ const hasAssaultCase =
             if (!target) return;
 
             // Police are NEVER valid combat targets.
-            if (target.isPolice) return;
+            if (target.isPolice) {
+                player.punchTimer = 12;
+                player.punchCooldown = PUNCH_COOLDOWN;
+                sbHitOfficer(target);
+                return;
+            }
 
             // --------------------------------------------------------
             // Start player punch animation.
@@ -1347,48 +1095,8 @@ const hasAssaultCase =
             // This happens BEFORE the civilian reaction is started
             // so a police witness can immediately break up a fight.
             // --------------------------------------------------------
-            handleAssaultWitnesses(
-                target,
-                targetWillFightBack
-            );
-
-            // --------------------------------------------------------
-            // If a police witness has already warned this NPC/player,
-            // the second punch registers the assault and police.js
-            // takes over.
-            // --------------------------------------------------------
-            const encounter =
-                getAssaultEncounter(target);
-
-            if (
-                encounter &&
-                encounter.policeWitness &&
-                encounter.policeWarningActive &&
-                !target.assaultCrimeRegistered
-            ) {
-                setPoliceWarningForAssault(
-                    encounter.policeWitness,
-                    target
-                );
-
-                encounter.policeWarningActive =
-                    false;
-
-                if (
-                    typeof npcHitPool !==
-                    "undefined"
-                ) {
-                    playSpatialSound(
-                        npcHitPool,
-                        target.x,
-                        target.y,
-                        1.0
-                    );
-                }
-
-                return;
-            }
-
+            handleAssaultWitnesses(target, targetWillFightBack);
+            const encounter = getAssaultEncounter(target);
             // --------------------------------------------------------
             // Injure after the existing random 2â€“5 punches.
             // --------------------------------------------------------
@@ -1397,6 +1105,7 @@ const hasAssaultCase =
                 target.punchesToInjure
             ) {
                 target.isInjured = true;
+                sbKnockout(target);
                 target.speed = 0;
 
                 target.isFightingBack = false;

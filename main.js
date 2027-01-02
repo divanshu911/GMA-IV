@@ -4649,7 +4649,7 @@ function updateWallets() {
     }
     if (npc.walletRolled) return;
     npc.walletRolled = true;
-    if (Math.random() >= WALLET_DROP_CHANCE) return;
+    if (npc.isPolice || Math.random() >= WALLET_DROP_CHANCE) return;
 
     const spot = findWalletDropSpot(npc);
     wallets.push({
@@ -4690,6 +4690,8 @@ function pickUpWallet() {
   if (!w || !w.active) return;
 
   w.active = false;
+  if (typeof taxiManager !== "undefined") taxiManager.setMessage("Wallet picked up: +$" + w.money, 180);
+  sbWalletTaken(w);
   player.money += w.money;
   localStorage.setItem("gma_player_money", player.money);
 

@@ -35,7 +35,10 @@ let playerAssaultCases = parseInt(
     10
 );
 
+let playerTheftCases = Number(localStorage.getItem("gma_theft_cases") || 0);
+
 function saveCrimeCaseCounts() {
+    localStorage.setItem("gma_theft_cases", String(playerTheftCases));
     localStorage.setItem(
         "gma_hit_run_cases",
         String(playerHitRunCases)
@@ -71,7 +74,8 @@ function hasActiveCrimeCases() {
         hasStolenCarCrime ||
         hasCarStealCrime ||
         hasHitRunCrime ||
-        hasAssaultCrime
+        hasAssaultCrime ||
+        playerTheftCases > 0
     );
 }
 
@@ -134,7 +138,8 @@ function rebuildCrimeWantedScore() {
     const savedCrimeTypes = [
         { count: Math.max(0, playerHitRunCases || 0), base: 15 },
         { count: Math.max(0, playerCarStealCases || 0), base: 10 },
-        { count: Math.max(0, playerAssaultCases || 0), base: 5 }
+        { count: Math.max(0, playerAssaultCases || 0), base: 5 },
+        { count: Math.max(0, playerTheftCases || 0), base: 8 }
     ];
 
     for (const crime of savedCrimeTypes) {
@@ -241,8 +246,20 @@ function registerHitRunIncident(type, x, y, entityId = null) {
         x,
         y,
         entityId,
-        reported: false
+        reported: false,
+        leash: HIT_RUN_ESCAPE_DISTANCE
     });
+
+    // Anyone who saw it shortens how far you can go before it counts as fleeing.
+    const seen = sbWitnesses(x, y);
+    if (seen.police || seen.civilians.length) {
+        pendingHitRunIncidents[pendingHitRunIncidents.length - 1].leash = seen.police ? 180 : 280;
+        const who = seen.police && seen.police.say ? seen.police : seen.civilians[0];
+        if (who) who.say(seen.police ? "Stop! Call an ambulance!" : "Call an ambulance!", 180);
+        if (typeof taxiManager !== "undefined") {
+            taxiManager.setMessage("You were seen. Call an ambulance and stay close!", 240);
+        }
+    }
 
     // Persist the pending incident locations.
     localStorage.setItem(
@@ -253,7 +270,7 @@ function registerHitRunIncident(type, x, y, entityId = null) {
                 x: incident.x,
                 y: incident.y,
                 entityId: incident.entityId,
-                reported: incident.reported
+                reported: incident.reported, leash: incident.leash
             }))
         )
     );
@@ -268,7 +285,7 @@ function savePendingHitRunIncidents() {
                 x: incident.x,
                 y: incident.y,
                 entityId: incident.entityId,
-                reported: incident.reported
+                reported: incident.reported, leash: incident.leash
             }))
         )
     );
@@ -294,9 +311,21 @@ function resolveNearbyHitRunIncidents() {
 
     savePendingHitRunIncidents();
 
+    // The ambulance takes the injured away.
+    const hurt = npcs.filter(n => n && n.isInjured &&
+        Math.hypot(player.x - n.x, player.y - n.y) <= HIT_RUN_ESCAPE_DISTANCE);
+    if (hurt.length) resolvedAny = true;
+    setTimeout(() => {
+        hurt.forEach(n => {
+            const i = npcs.indexOf(n);
+            if (i >= 0) npcs.splice(i, 1);
+        });
+        if (hurt.length) if (typeof taxiManager !== "undefined") taxiManager.setMessage("Ambulance took the injured away.", 180);
+    }, 6000);
+
     if (resolvedAny && typeof taxiManager !== 'undefined') {
         taxiManager.setMessage(
-            "Ambulance called. Hit & run avoided.",
+            "Ambulance is on the way.",
             180
         );
     }
@@ -304,8 +333,42 @@ function resolveNearbyHitRunIncidents() {
     return resolvedAny;
 }
 
+function sbWitnesses(x, y) {
+    const near = (e, r) => Math.hypot(e.x - x, e.y - y) <= r;
+    const police =
+        npcs.find(n => n && n.isPolice && !n.isInjured && !n.isPassenger && near(n, 220)) ||
+        cars.find(c => c && c.isPolice && c.hasDriver && !c.exploded && c !== playerCar && near(c, 220));
+    const civilians = npcs.filter(n => n && !n.isPolice && !n.isInjured && !n.isPassenger && near(n, 180));
+    return { police, civilians };
+}
+
+function sbChargeTheft(message) {
+    playerTheftCases++;
+    addWantedCrimeScore(8);
+    saveCrimeCaseCounts();
+    player.wanted = true;
+    localStorage.setItem("gma_player_wanted", "true");
+    if (typeof taxiManager !== "undefined") taxiManager.setMessage(message, 200);
+}
+
+function sbWalletTaken(wallet) {
+    const owner = npcs.find(n => n && n.id === wallet.ownerNpcId);
+    if (owner) owner.walletTaken = true;
+    const seen = sbWitnesses(wallet.x, wallet.y);
+    if (!seen.police && !seen.civilians.length) return;
+    if (owner) owner.theftCharged = true;
+    if (seen.police) {
+        sbChargeTheft("Police saw you take that wallet!");
+    } else {
+        seen.civilians[0].say("Thief! I'm calling police!", 180);
+        if (typeof taxiManager !== "undefined") taxiManager.setMessage("Someone saw you take the wallet!", 180);
+        setTimeout(() => sbChargeTheft("A witness reported the theft!"), 4000);
+    }
+}
+
 function updateHitRunIncidents() {
     if (!player || pendingHitRunIncidents.length === 0) return;
+    if (isInsideHouse || isInsideDealership) return;
 
     for (let i = pendingHitRunIncidents.length - 1; i >= 0; i--) {
         const incident = pendingHitRunIncidents[i];
@@ -317,7 +380,7 @@ function updateHitRunIncidents() {
 
         // Once the player reaches 450 units, the opportunity to
         // report the accident is gone permanently.
-        if (distance >= HIT_RUN_ESCAPE_DISTANCE) {
+        if (distance >= (incident.leash || HIT_RUN_ESCAPE_DISTANCE)) {
             pendingHitRunIncidents.splice(i, 1);
 
             playerHitRunCases++;
@@ -519,6 +582,7 @@ function executeArrestProcess() {
     if (player.isBeingArrested) return;
 
     player.isBeingArrested = true;
+    sbResetAssaults();
   playArrestCinematicEffect();
     player.isArrestPassenger = false;
     player.ispassenger = false;
@@ -1415,13 +1479,14 @@ function startArrestTransition() {
                     const assaultCharges = playerAssaultCases;
 
                     taxiManager.setMessage(
-                        `Charged with ${hitRunCharges} hit-run, ${carStealCharges} car steal & ${assaultCharges} assault cases.`,
+                        `Charged with ${hitRunCharges} hit-run, ${carStealCharges} car steal ${assaultCharges} assault, ${playerTheftCases} theft cases.`,
                         300
                     );
 
                     playerHitRunCases = 0;
                     playerCarStealCases = 0;
                     playerAssaultCases = 0;
+                    playerTheftCases = 0;
 
                     saveCrimeCaseCounts();               
                     pendingHitRunIncidents = [];
@@ -1940,6 +2005,22 @@ function updateSinglePoliceChase(unit, dt, player, cars, npcs) {
             unit.playSiren(2);
         } else {
             unit.sirenState = 2;
+        }
+    }
+
+    // An officer you attacked fights back hand to hand.
+    if (!isCar && !playerCar && unit.hostile) {
+        unit.meleeCooldown = (unit.meleeCooldown || 0) - dt;
+        if (unit.punchTimer > 0) unit.punchTimer -= dt;
+        if (Math.hypot(player.x - unit.x, player.y - unit.y) <= 40) {
+            unit.speed = 0;
+            unit.angle = Math.atan2(player.y - unit.y, player.x - unit.x) + Math.PI / 2;
+            if (unit.meleeCooldown <= 0) {
+                unit.meleeCooldown = 50;
+                unit.punchTimer = 12;
+                if (!player.isInvulnerable) damagePlayer(7);
+            }
+            return;
         }
     }
 
